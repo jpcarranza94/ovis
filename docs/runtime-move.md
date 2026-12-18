@@ -20,9 +20,14 @@ herdr's TUI and its config are not touched. Nothing moves until "Move everything
 
 A move builds on the core this server serves after the switch. Without `HC_SESSION` or `HC_SOCKET`, a server
 for a named herdr session (its socket in herdr's `sessions/<name>/`) serves hc's session of the same name, and a
-server for herdr's unnamed session serves hc's shared `default` (`coreSessionOfHerdr` in
-`apps/host/herdr-host/herdr-discovery.ts`). So two herdr sessions on one PC move to two cores, and their
+server for herdr's unnamed session serves hc's shared `default` (`servedCoreSession` in
+`apps/host/herdr-core/served-session.ts`). So two herdr sessions on one PC move to two cores, and their
 terminals stay apart, as they were in herdr.
+
+A server keeps the core it has. When its journal (`runtime-move-<port>.json`) names a core, waiting, switching,
+done or interrupted, it serves that one, so a retry, a reopen and the switch's settlement look where the move
+built. A server that ran on herdr-core before this rule stays on `default` unless hc already has a session of
+the name. A named socket longer than a Unix socket path holds keeps `default` too.
 
 ## What moves
 
