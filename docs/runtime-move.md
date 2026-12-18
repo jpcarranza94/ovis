@@ -16,6 +16,14 @@ On such a PC without herdr-core (Linux and macOS, x64 and arm64), the herdr-core
 already in `~/.local/bin` is never replaced, and a failed install leaves the folder as it was.
 herdr's TUI and its config are not touched. Nothing moves until "Move everything".
 
+## Which core it moves to
+
+A move builds on the core this server serves after the switch. Without `HC_SESSION` or `HC_SOCKET`, a server
+for a named herdr session (its socket in herdr's `sessions/<name>/`) serves hc's session of the same name, and a
+server for herdr's unnamed session serves hc's shared `default` (`coreSessionOfHerdr` in
+`apps/host/herdr-host/herdr-discovery.ts`). So two herdr sessions on one PC move to two cores, and their
+terminals stay apart, as they were in herdr.
+
 ## What moves
 
 | herdr | herdr-core |
