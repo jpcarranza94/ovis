@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { BRIDGE_PROTOCOL, REMOTE_BUNDLE_VERSION, type AccountAddTarget, type BridgeIdentity, type Machine, type PcInstallJob, type PcInstallRequest, type PcUpdateOffer, type SetupAction, type SetupJob, type SetupRequest, type SshTarget } from "../../../../packages/protocol/machines.ts";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
+import { runtimeIncompatibility } from "../../runtime/capabilities.ts";
 import type { BridgeDescriptor } from "./bridge.ts";
 import type { ConnectionDiagnostics } from "../../platform/connection-diagnostics.ts";
 import type { HerdrProfileState } from "./herdr-profile-state.ts";
@@ -15,7 +16,7 @@ import { BRIDGE_ANSWER_MS, bridgeUnreachable, independentBridge, MachineActionRe
 import type { PrepareManager } from "./prepare-run.ts";
 import type { OwnUpdateManager } from "./own-update.ts";
 import { warmSshAddresses } from "./ssh-address.ts";
-import { actionStep, ADDRESS_PC_UPDATES, HC_MACHINE_MANAGED, JOBS_FULL, type JobState, pastThisApp, PcUpdateRefused, PREVIEW_INSTALLS_NOTHING, PREVIEW_NO_ACCOUNT_ADD, RELAY_PC_UPDATES, type Runtime, sameRelease, SETUP_JOBS_AT_ONCE, type SetupRun, SSH_REFUSED, TERMINAL, UNREAD_RELEASE, verificationFailure, waitsOnApproval } from "./machines-parts.ts";
+import { actionStep, ADDRESS_PC_UPDATES, HC_MACHINE_MANAGED, JOBS_FULL, type JobState, pastThisApp, PcUpdateRefused, PREVIEW_INSTALLS_NOTHING, PREVIEW_NO_ACCOUNT_ADD, type Runtime, sameRelease, SETUP_JOBS_AT_ONCE, type SetupRun, SSH_REFUSED, TERMINAL, UNREAD_RELEASE, verificationFailure, waitsOnApproval } from "./machines-parts.ts";
 
 /** How a setup was asked for (MachineManager.setup): by the server for an update, or as an install's own connect. */
 export interface SetupOptions { auto?: boolean; expectedRevision?: string; keysOnly?: boolean; fromInstall?: boolean }
@@ -197,7 +198,6 @@ export class MachineSetups {
     if (accountAdd && (request.update_remote || options.auto || options.fromInstall || options.keysOnly)) throw new Error("An account add is its own setup, asked in its dialog");
     if (accountAdd && (target.herdr_socket || target.start_new_herdr)) throw new Error("An account add connects to that PC's own Ovis, not to a herdr session");
     if (accountAdd && this.ports.previewProfile()) throw new Error(PREVIEW_NO_ACCOUNT_ADD);
-    if (existing?.machine.kind === "relay") throw new Error(RELAY_PC_UPDATES);
     if (existing?.machine.kind === "address") throw new Error(ADDRESS_PC_UPDATES);
     if (existing?.machine.kind === "hc") throw new Error(HC_MACHINE_MANAGED);
     if (existing && [...this.state.jobs.values()].some((j) => j.public.machine_id === existing.machine.id && !["connected", "failed", "cancelled"].includes(j.public.phase))) throw new Error("A connection job for this PC is already running");
@@ -442,7 +442,11 @@ export class MachineSetups {
       if (newerBundle(identity.bundle_version)) throw new MachineActionRequired(newerBridge(identity.bundle_version), "bridge_conflict", true);
       throw new MachineActionRequired("This PC runs a bridge from a different version. Update the bridge to reconnect; herdr sessions keep running.", "update_bridge");
     }
-    if (identity.socket_path !== expectedSocket || typeof identity.socket_id !== "string" || !identity.socket_id || !Number.isInteger(identity.herdr?.protocol) || identity.herdr.protocol < 22) throw new Error("Remote bridge/socket is incompatible; update it explicitly");
+    if (identity.socket_path !== expectedSocket || typeof identity.socket_id !== "string" || !identity.socket_id) throw new Error("Remote bridge/socket is incompatible; update it explicitly");
+    const problem = runtimeIncompatibility(identity.herdr, forReplacement && discover ? "discover" : "connect");
+    // A peer that named an unsupported version answered. A selected Ovis must surface the
+    // upgrade it needs instead of retrying as though the server were unreachable.
+    if (problem) throw new MachineActionRequired(`Remote bridge/socket is incompatible. ${problem}`, "setup");
     return { endpoint, identity };
   }
 }

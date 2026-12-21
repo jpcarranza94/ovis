@@ -1,3 +1,4 @@
+import { isAgentAtRest } from "../../../../packages/protocol/agent-status.ts";
 import { useCallback, useMemo, useRef, type MutableRefObject } from "react";
 import { ApiError } from "@ovis/sdk/host";
 import { answerFromText, answerRefusal, needsConfirmation, type TypedAnswer } from "./promptAnswer.ts";
@@ -18,6 +19,9 @@ import { canQueueText, checkQueueEditor, isPlainCodexText } from "../../../../pa
 import { timingPaint } from "./deviceTimings.ts";
 
 export interface ComposerSendsDeps {
+  /** a typed answer whose sending could not be confirmed after its text may have been typed (`answer_typed`): the PC
+   * and pane it was sent to */
+  onAnswerMayRemain?: (machine: string, pane: string) => void;
   agent: string | null;
   agentStatus: AgentStatus | undefined;
   codexTarget?: string | null;
@@ -62,18 +66,29 @@ export function useComposerSends(deps: ComposerSendsDeps) {
   const { agent, agentStatus, codexTarget = null, answerPanePrompt, answering, answerPending, chatNavigation, draftHeldForRef, dropSecondEscape, ended, heldByOpenQueue, heldRef, inputAtRest, observeRef, paneId, paneRef, pendingAnswer, pendingScopeRef, queueOwner, queueStore, machineId, secretRef, sessionRef, setChatLocalSend, setPendingAnswer, setPromptRefresh, settings, noteSent, socketRef, stillOpenNote, stillOpenNotedRef, stillOpenRef, submitComposerMessage, submitRetention, t } = deps;
 
   const claudeTarget = agent === "claude" ? deps.claudeTarget ?? null : null;
+  const { onAnswerMayRemain } = deps;
   const openCodeTarget = agent === "opencode" ? deps.openCodeTarget ?? null : null;
   const sendAnswer = useCallback((pane: string, prompt: InteractivePrompt, choice: TypedAnswer): Promise<boolean | string> => {
     setPendingAnswer(null);
+    // the PC it goes to, as it goes: a refusal coming after a switch to another PC is still this one's
+    const machine = machineId;
     return answerPanePrompt({ pane_id: pane, prompt_id: prompt.id, ...choice }).then(
       () => { setPromptRefresh((key) => key + 1); return true; },
       (cause: unknown) => {
         setPromptRefresh((key) => key + 1);
         if (cause instanceof ApiError && cause.code === "reply_unconfirmed") return t("OpenCode did not confirm the answer. Check the question before sending again.");
+        if (cause instanceof ApiError && cause.status === 409 && cause.code === "prompt_changed" && cause.answerTyped) {
+          if (onAnswerMayRemain) { onAnswerMayRemain(machine, pane); return t("The answer could not be confirmed as sent."); }
+          return t("The answer could not be confirmed as sent. A draft may be left in Codex's input: check it before you send anything next.");
+        }
+        // a Codex queued question that cannot take this answer as written: nothing was typed
+        if (cause instanceof ApiError && cause.status === 400 && cause.code === "invalid_answer" && prompt.agent === "codex" && prompt.queued !== undefined) {
+          return `${t("This answer cannot be sent from here as written. Change it, or answer in the terminal.")} ${cause.detail}`;
+        }
         return cause instanceof ApiError && cause.status === 409 ? t("The question on screen changed; check it and answer again.") : plainError(cause);
       },
     );
-  }, [answerPanePrompt, setPendingAnswer, setPromptRefresh, t]);
+  }, [answerPanePrompt, machineId, onAnswerMayRemain, setPendingAnswer, setPromptRefresh, t]);
 
   const waitingAnswer = useMemo(() => {
     if (answerPending || paneId === null || answering === null || pendingAnswer === null || pendingAnswer.pane !== paneId || pendingAnswer.promptId !== answering.id) return null;
@@ -154,7 +169,7 @@ export function useComposerSends(deps: ComposerSendsDeps) {
       const listening = socketRef.current;
       const cardWaits = listening?.featuresListed?.() === true ? listening.typesArrows() : true;
       const settled = composerDelivery(agent, agentStatus, cardWaits);
-      const checkEditor = (agentStatus === "idle" || agentStatus === "done") && checkQueueEditor(agent);
+      const checkEditor = isAgentAtRest(agentStatus) && checkQueueEditor(agent);
       let delivery: SubmitDelivery = settled;
       if (hold) delivery = "hold";
       else if ((agentStatus === "working" || checkEditor)

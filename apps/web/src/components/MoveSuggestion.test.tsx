@@ -40,15 +40,10 @@ let holdStart: Promise<void> | null = null;
 let polls: { ms: number | undefined; run: () => void }[];
 let fetchSpy: ReturnType<typeof spyOn<typeof globalThis, "fetch">>;
 let intervalSpy: ReturnType<typeof spyOn<typeof globalThis, "setInterval">>;
-const domGlobals = ["HTMLElement", "Element", "Node", "KeyboardEvent"] as const;
-const saved = new Map<string, PropertyDescriptor | undefined>();
 
 beforeEach(() => {
   page = openPage();
-  for (const key of domGlobals) {
-    saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
-    Object.defineProperty(globalThis, key, { configurable: true, writable: true, value: page.window[key] });
-  }
+  page.setGlobals({ KeyboardEvent: page.window.KeyboardEvent });
   answers = [offered];
   server = { answered: false, tried: false, refuses: false };
   reads = 0;
@@ -93,11 +88,6 @@ afterEach(async () => {
   await page.close();
   fetchSpy.mockRestore();
   intervalSpy.mockRestore();
-  for (const [key, descriptor] of saved) {
-    if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-    else Reflect.deleteProperty(globalThis, key);
-  }
-  saved.clear();
 });
 
 /** lets the answers the page asked for arrive, a bounded number of turns, until `shown` holds */
@@ -125,6 +115,7 @@ const boxed = (label: string): HTMLButtonElement => {
 };
 
 let started = 0;
+// When the suggestion is hidden, the glass header must see Next control as the first child.
 const render = (key = "a", pc = "pc-a") => page.render(<SettingsProvider key={key}>
   <MoveSuggestion enabled pc={pc} onStarted={() => { started++; }} />
   <button type="button">Next control</button>
@@ -149,6 +140,7 @@ test.each([["Not now"], ["Dismiss"]])("%s hides the line and marks the answer on
   await until(() => phase() === "shown");
   await click(button(line(), label));
   expect(line()).toBeNull();
+  expect(page.container.firstElementChild?.textContent).toBe("Next control");
   await until(() => server.answered);
   expect(answerPosts).toBe(1);
 });
@@ -178,16 +170,6 @@ test("a pending answer of PC A never hides the suggestion on PC B, which is not 
   await render("b", "pc-b");
   await until(() => phase() === "shown");
   expect(answerPosts).toBe(1);
-});
-
-test.each([["not suggested", false], ["answered", true]] as const)("a suggestion %s puts no element in the column it sits in, whose first child the glass header reads", async (_case, answer) => {
-  answers = [answer ? offered : refused("not_herdr")];
-  await render();
-  if (answer) {
-    await until(() => phase() === "shown");
-    await click(button(line(), "Not now"));
-  } else await until(() => phase() === "none");
-  expect(page.container.firstElementChild?.textContent).toBe("Next control");
 });
 
 test("on a PC with no relay identity a refused answer is not kept for the next page under that origin, which may serve another PC", async () => {
@@ -253,6 +235,7 @@ test.each([
   await render();
   await until(() => phase() === "none");
   expect(line()).toBeNull();
+  expect(page.container.firstElementChild?.textContent).toBe("Next control");
   expect(answerPosts).toBe(0);
 });
 

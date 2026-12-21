@@ -3,7 +3,7 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import type { MachineSettings, PcInstallJob, PcInstallRequest, PcUpdateAll, PcUpdateOffer, SetupJob, SetupRequest } from "../../../../packages/protocol/machines.ts";
 import { sameSshSession } from "./herdr-profiles.ts";
 import { CHANGED_OFFER, MachineActionRequired } from "./machine-setup.ts";
-import { ADDRESS_PC_UPDATES, DEFAULT_SESSION_ONLY, HC_MACHINE_MANAGED, INSTALL_FROM_CARD, type JobState, NOT_BRIDGE_APPROVED, NOT_CONNECT_APPROVED, OWN_UPDATES_AT_ONCE, pastThisApp, PcUpdateRefused, RELAY_PC_UPDATES, type Runtime, TERMINAL } from "./machines-parts.ts";
+import { ADDRESS_PC_UPDATES, DEFAULT_SESSION_ONLY, HC_MACHINE_MANAGED, INSTALL_FROM_CARD, type JobState, NOT_BRIDGE_APPROVED, NOT_CONNECT_APPROVED, OWN_UPDATES_AT_ONCE, pastThisApp, PcUpdateRefused, type Runtime, TERMINAL } from "./machines-parts.ts";
 import { appRelease, INSTALLER, type PcInstaller } from "./pc-install.ts";
 import { followOwnUpdate, offerFromStatus, OwnUpdateCancelled, readOwnStatus } from "./pc-update.ts";
 
@@ -84,7 +84,7 @@ export class MachineUpdates {
       return { how: "install", current_version: own.version, latest_version: fix.mode === "replace" ? release.slice(1) : own.latest_version, updatable: !unapproved, reason: unapproved,
         ...(fix.mode === "restart" ? { revision: runtime.remoteRevision ?? null } : {}),
         steps: fix.mode === "replace"
-          ? [`Stop the Ovis server started by hand on that PC (process ${fix.pid}); its settings and data stay.`, `Install Ovis ${release} there with its official installer (install.sh at ${release}, as ${INSTALLER} gives it), as a herdr plugin that updates itself; an Ovis already installed there is started and updated instead.`, "As when it is run by hand, the installer adds what is missing for this account only (herdr, Bun 1.4 or newer, which may add itself to the shell's startup file), and serves Ovis to the tailnet when Tailscale runs there. Where herdr is not running, it starts it and has a user service start it again (ovis-herdr on Linux, only where this account's lingering is on or it can turn it on without a password; a LaunchAgent on a Mac).", "Start it and connect to it. herdr and its sessions keep running."]
+          ? [`Stop the Ovis server started by hand on that PC (process ${fix.pid}); its settings and data stay.`, `Install Ovis ${release} there with its official installer (install.sh at ${release}, as ${INSTALLER} gives it), as a herdr plugin that updates itself; an Ovis already installed there is started and updated instead.`, "As when it is run by hand, the installer adds what is missing for this account only (herdr, Bun 1.5 or newer, which may add itself to the shell's startup file), and serves Ovis to the tailnet when Tailscale runs there. Where herdr is not running, it starts it and has a user service start it again (ovis-herdr on Linux, only where this account's lingering is on or it can turn it on without a password; a LaunchAgent on a Mac).", "Start it and connect to it. herdr and its sessions keep running."]
           : [`Restart that PC's Ovis (process ${fix.pid}) through its own launcher (its herdr plugin or user service), so it runs the supervisor that installs updates.`, `Then have it install its update${own.latest_version ? ` v${own.latest_version}` : ""}. herdr and its sessions keep running.`] };
     }
     if (machine.kind === "ssh" && own) {
@@ -101,7 +101,7 @@ export class MachineUpdates {
   }
   watchOwnOffer(runtime: Runtime, generation: number): void {
     const target = runtime.machine.target;
-    const own = runtime.machine.kind === "relay" || runtime.machine.kind === "address" || runtime.machine.kind === "ssh" && !!target && !!runtime.ownOvisAt && sameSshSession(runtime.ownOvisAt, target);
+    const own = runtime.machine.kind === "address" || runtime.machine.kind === "ssh" && !!target && !!runtime.ownOvisAt && sameSshSession(runtime.ownOvisAt, target);
     if (!own) return;
     const read = async () => {
       const endpoint = runtime.endpoint;
@@ -143,7 +143,6 @@ export class MachineUpdates {
   updateBridge(id: string, scheduled = false, expectedRevision?: string): SetupJob {
     const runtime = this.state.machines.get(id);
     if (!runtime) throw new Error("PC not found");
-    if (runtime.machine.kind === "relay") throw new Error(RELAY_PC_UPDATES);
     if (runtime.machine.kind === "address") throw new Error(ADDRESS_PC_UPDATES);
     if (runtime.machine.kind === "hc") throw new Error(HC_MACHINE_MANAGED);
     // its own Ovis updating itself: a bridge update would disconnect it and take over its progress
@@ -171,10 +170,9 @@ export class MachineUpdates {
     if (runtime.machine.state === "connected") return { job_id: this.ports.updateOwn(runtime, shown ?? offer.revision ?? undefined) };
     return { job_id: this.ports.updateBridge(id, false, shown ?? offer.revision ?? undefined).id };
   }
-  updateAll(ownWindow = false): PcUpdateAll {
+  updateAll(): PcUpdateAll {
     const result: PcUpdateAll = { started: [], queued: [], skipped: [] };
     for (const runtime of this.state.machines.values()) {
-      if (!ownWindow && runtime.windowKey) continue;
       const id = runtime.machine.id;
       const offer = this.ports.updateOffer(runtime);
       if (!offer) continue;

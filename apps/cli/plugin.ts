@@ -35,6 +35,7 @@ import { spawn } from "node:child_process";
 import { appendFileSync, chmodSync, copyFileSync, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, hostname, platform } from "node:os";
 import { basename, delimiter, dirname, join, resolve } from "node:path";
+import { parseArgs } from "node:util";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 // No application package (node_modules) is loaded with this file: `stop` and `status` must work in a checkout whose
 // install was cut off, so a server that runs from it can be stopped.
@@ -51,7 +52,7 @@ import { forgetServer, liveProcess, provedServer, recordedPid, recordedServer, t
 import { type AppHealth, appHealth, bridgeHealth, health, healthError, profileRecord, serverFetch, type ShownDevice, stateDirWayOut } from "./plugin-server.ts";
 import { stop, stopDependencies, stopSpawned } from "./plugin-stop.ts";
 import { pair, phone } from "./plugin-pair.ts";
-import { handOn, linkCommand, phoneSetup, skillCommand } from "./plugin-commands.ts";
+import { handOn, linkCommand, pairRelayCommand, phoneSetup, skillCommand } from "./plugin-commands.ts";
 
 // a setting the shell still holds under its name from before the rename: this run reads it under its name now, and nothing it
 // starts (`ovis tui`'s terminals, the server) is handed the old one; renameLegacySettings below writes it to the settings files
@@ -78,7 +79,6 @@ if (early.kind === "run" && (early.command === "sdk" || early.command === "mcp")
 if (import.meta.main) await dispatchBareCommand(words);
 
 let desktopPort: number | null = null;
-let desktopListenerIsCurrent: (() => Promise<boolean>) | undefined;
 // help and the version are answered here without a server, so they work with the app closed
 if (process.env["OVIS_DESKTOP_COMMAND"] === "1" && early.kind !== "help" && early.kind !== "version") {
   // The app owns its server; these commands only explain how to start or stop it.
@@ -94,10 +94,6 @@ if (process.env["OVIS_DESKTOP_COMMAND"] === "1" && early.kind !== "help" && earl
     process.exit(1);
   }
   desktopPort = listener.port;
-  desktopListenerIsCurrent = async () => {
-    const current = await desktopCommandListener(record);
-    return current?.port === listener.port && current.identity === listener.identity;
-  };
 }
 
 const CONFIG_DIR = pluginConfigDir(process.env, homedir());
@@ -169,7 +165,7 @@ const machineProfile = fleetPreview(env) && env["OVIS_PROFILE"] === "machine";
 
 
 settleContext({
-  early, desktopPort, desktopListenerIsCurrent, CONFIG_DIR, ROOT, LIFECYCLE_LOCK, CONFIG_FILES, fileVars, shadowed, env,
+  early, desktopPort, CONFIG_DIR, ROOT, LIFECYCLE_LOCK, CONFIG_FILES, fileVars, shadowed, env,
   GIVEN_STATE_DIR, configuredSocketValue, configuredSocket, PATH_KEY, APP_STATE_DIR, PORT_FILE, portSet, port: settledPort(env, PORT_FILE), host,
   ipv6Loopback, machineProfile, pluginFile: import.meta.filename,
 });
@@ -806,9 +802,10 @@ async function audit(args: readonly string[]): Promise<number> {
   // handed to the OS before the command exits, however slowly the pipe it goes to is read
   const print = (text: string) => new Promise<void>((resolve) => { process.stdout.write(text, () => resolve()); });
   const stateDir = runningStateDir(APP_STATE_DIR);
-  const tailAt = args.findIndex((arg) => arg === "--tail" || arg.startsWith("--tail="));
-  if (tailAt >= 0) {
-    const raw = args[tailAt]!.includes("=") ? args[tailAt]!.slice("--tail=".length) : args[tailAt + 1] ?? "";
+  // parseCommand (plugin-cli.ts) has refused any other flag, a stray word and a --tail without its number
+  const { values } = parseArgs({ args: [...args], options: { tail: { type: "string" }, json: { type: "boolean" } } });
+  if (values.tail !== undefined) {
+    const raw = values.tail;
     const count = Number(raw);
     if (!Number.isSafeInteger(count) || count < 1 || count > 100_000) {
       process.stderr.write(`ovis audit: --tail takes a number of lines from 1 to 100000, not ${raw}\n`);
@@ -818,7 +815,7 @@ async function audit(args: readonly string[]): Promise<number> {
     return 0;
   }
   const status = auditStatus(stateDir);
-  if (args.includes("--json")) {
+  if (values.json === true) {
     await print(`${JSON.stringify(status)}\n`);
     return 0;
   }
@@ -911,7 +908,7 @@ export async function runPlugin(): Promise<void> {
     case "stop": process.exit(await stop(stopDependencies, { ifDown: args.includes("--if-down") }));
     case "status": process.exit(await status(args));
     case "audit": process.exit(await audit(args));
-    case "pair": process.exit(await pair(args));
+    case "pair": process.exit(args.includes("--relay") ? await pairRelayCommand() : await pair(args));
     case "link": process.exit(await linkCommand(args));
     case "logout": process.exit(await logout());
     case "phone": process.exit(await phone());

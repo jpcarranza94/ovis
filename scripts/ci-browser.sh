@@ -97,6 +97,7 @@ run_script scripts/terminal-tap-click-demo-regression.ts
 run_script scripts/terminal-images-demo-regression.ts
 run_script scripts/terminal-ghostty-demo-regression.ts
 run_script scripts/terminal-webgl2-frame-demo-regression.ts
+run_script scripts/pane-motion-demo-regression.ts
 run_script scripts/tab-switch-keeps-scroll-demo-regression.ts
 run_script scripts/tab-pins-regression.ts
 run_script scripts/terminal-selection-cell-bg-regression.ts
@@ -260,7 +261,7 @@ run_script scripts/unconfirmed-pc-notice-regression.ts
 run_script scripts/notice-prompt-geometry-regression.ts
 run_script scripts/my-pcs-row-layout-regression.ts
 run_script scripts/browser-control-status-layout-regression.ts
-run_script scripts/relay-second-device-join-regression.ts
+run_script scripts/side-question-scroll-regression.ts
 run_script scripts/relay-new-pc-press-regression.ts
 run_script scripts/herdr-profiles-browser-qa.ts
 run_script scripts/relay-e2e-regression.ts

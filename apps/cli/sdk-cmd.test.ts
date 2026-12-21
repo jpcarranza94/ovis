@@ -2,30 +2,13 @@ import { describe, expect, it } from "bun:test";
 import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 import {
   OVIS_SDK_SURFACE,
-  createOvisClient,
   type OvisClient,
   type OvisClientHttpOptions,
-  type OvisWebSocketLike,
 } from "../../packages/sdk/index.ts";
+import { EXPECTED_PASSIVE_READ_ONLY_TOOLS, makeFakeClient } from "../../packages/sdk/client.fixture.ts";
 import { mcpHelp } from "./mcp-server.ts";
 import { parseCommand } from "./plugin-cli.ts";
 import { DEFAULT_OVIS_URL, resolveOvisConnection, runSdkCommand, sdkHelp, type SdkCommandDeps } from "./sdk-cmd.ts";
-
-const EXPECTED_PASSIVE_READ_ONLY_TOOLS = [
-  "agents.harnesses",
-  "agents.list",
-  "agents.read",
-  "browser.list",
-  "browser.state",
-  "files.search_conversation",
-  "machines.list",
-  "sessions.list",
-  "sessions.read",
-  "terminals.list",
-  "terminals.read",
-  "workspaces.list",
-  "workspaces.worktrees_list",
-];
 
 interface CapturedRun {
   readonly code: number;
@@ -55,34 +38,7 @@ function makeFakeFetchClient(
 ): (opts: OvisClientHttpOptions) => OvisClient {
   return (opts: OvisClientHttpOptions) => {
     onOptions?.(opts);
-    const client = createOvisClient({
-      ...opts,
-      fetchImpl: (async (input: string | URL | Request, init?: RequestInit) => {
-        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-        return handler(url, init);
-      }) as typeof fetch,
-      WebSocketImpl: class FakeWs {
-        readonly CONNECTING = 0 as const;
-        readonly OPEN = 1 as const;
-        readonly CLOSING = 2 as const;
-        readonly CLOSED = 3 as const;
-        readyState = 3;
-        onopen = null;
-        onmessage = null;
-        onclose = null;
-        onerror = null;
-        send(): void {}
-        close(): void {}
-      } as unknown as new (url: string, options?: unknown) => OvisWebSocketLike,
-    });
-    const originalClose = client.close.bind(client);
-    return {
-      ...client,
-      async close() {
-        onClose?.();
-        await originalClose();
-      },
-    };
+    return makeFakeClient(handler, onClose, opts);
   };
 }
 
@@ -216,6 +172,19 @@ describe("ovis sdk CLI", () => {
     expect(JSON.parse(extra.stderr).error.code).toBe("unexpected_argument");
   });
 
+  it("serves the six bundled workspace guides without opening a connection or reading a caller's path", async () => {
+    const topics = ["sdk", "agents", "machines", "orchestration", "browser", "recovery"];
+    const help = await runCaptured(["guide"]);
+    for (const topic of topics) {
+      expect(help.stdout).toContain(topic);
+      const result = await runCaptured(["guide", topic]);
+      expect(result.code).toBe(0);
+      expect(result.stdout).toContain("# ");
+    }
+    const missing = await runCaptured(["guide", "../README.md"]);
+    expect(JSON.parse(missing.stderr).error.code).toBe("unknown_guide");
+  });
+
   it("lists all tools and filters read-only tools in table and JSON formats", async () => {
     const allJson = await runCaptured(["list", "--json"]);
     expect(allJson.code).toBe(0);
@@ -234,14 +203,8 @@ describe("ovis sdk CLI", () => {
 
     const table = await runCaptured(["list", "--read-only"]);
     expect(table.code).toBe(0);
-    expect(table.stdout).toContain("machines.list");
-    expect(table.stdout).toContain("terminals.list");
-    expect(table.stdout).toContain("workspaces.list");
-    expect(table.stdout).not.toContain("terminals.send");
-    expect(table.stdout).not.toContain("usage.quotas");
-    expect(table.stdout).not.toContain("files.read");
-    expect(table.stdout).not.toContain("files.stat");
-    expect(table.stdout).not.toContain("files.text");
+    const rows = table.stdout.trimEnd().split("\n").map((line) => line.split(/\s+/, 1)[0]!);
+    expect(rows.sort()).toEqual(EXPECTED_PASSIVE_READ_ONLY_TOOLS);
   });
 
   it("describes an existing tool and reports structured OvisError for unknown tools", async () => {
@@ -342,6 +305,50 @@ describe("ovis sdk CLI", () => {
     expect(captured.auth).toBe("Device dev-tok-9");
     expect(captured.url).toContain("/api/pane/input");
     expect(JSON.parse(captured.body)).toEqual({ pane_id: "w1:p1", text: "ls -la" });
+  });
+
+  it("exposes native task and machine commands with typed flags and no FAP connection", async () => {
+    const calls: { path: string; input?: unknown }[] = [];
+    const createClient = makeFakeFetchClient((url, init) => {
+      const path = new URL(url).pathname + new URL(url).search;
+      calls.push({ path, ...(typeof init?.body === "string" && { input: JSON.parse(init.body) }) });
+      return Response.json({ id: "x", state: "opening" });
+    });
+    const start = { from: "w:p", key: "test", agent: "agy", prompt: "check" };
+    expect((await runCaptured(["call", "tasks.start", "--input", JSON.stringify(start)], { createClient })).code).toBe(0);
+    const assign = { ...start, key: "reuse", to: "w:q", target: { machineId: "local", paneId: "w:q", binding: "current" } };
+    expect((await runCaptured(["call", "tasks.assign", "--input", JSON.stringify(assign)], { createClient })).code).toBe(0);
+    expect((await runCaptured(["call", "tasks.wait", "--id", "x", "--wait-ms", "1200"], { createClient })).code).toBe(0);
+    expect((await runCaptured(["call", "machines.exec", "--machine-id", "builder", "--cwd", "/app", "--argv", '["git","status"]'], { createClient })).code).toBe(0);
+    expect(calls).toEqual([
+      { path: "/api/native-tasks/start", input: start },
+      { path: "/api/native-tasks/assign", input: { ...assign, target: "current" } },
+      { path: "/api/native-tasks?id=x&wait_ms=1200" },
+      { path: "/api/machines/builder/commands/exec", input: { cwd: "/app", argv: ["git", "status"] } },
+    ]);
+  });
+
+  it("requires the background command, surface and permission and routes FAP interrupts separately", async () => {
+    const calls: { path: string; body: unknown }[] = [];
+    const createClient = makeFakeFetchClient((url, init) => {
+      calls.push({ path: new URL(url).pathname, body: JSON.parse(typeof init?.body === "string" ? init.body : "") });
+      return Response.json({ id: "task", backend: "fap", state: "opening" });
+    });
+    const parentId = crypto.randomUUID();
+    const input = { from: "w:p", agent: "agy-acp", key: "review", prompt: "check", parentId };
+    const flags = ["--input", JSON.stringify(input), "--surface", "acp-v1", "--permission", "read-only"];
+    expect((await runCaptured(["call", "tasks.background", "--input", JSON.stringify(input)], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.background", ...flags, "--read-only"], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.start", ...flags], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.background", ...flags], { createClient })).code).toBe(0);
+    expect((await runCaptured(["call", "tasks.interrupt", "--id", "task", "--by", "w:p"], { createClient })).code).toBe(0);
+    expect((await runCaptured(["call", "tasks.release", "--id", "task", "--by", "w:p", "--read-only"], { createClient })).code).not.toBe(0);
+    expect((await runCaptured(["call", "tasks.release", "--id", "task", "--by", "w:p"], { createClient })).code).toBe(0);
+    expect(calls).toEqual([
+      { path: "/api/native-tasks/background", body: { ...input, backend: "fap", surface: "acp-v1", permission: "read-only" } },
+      { path: "/api/native-tasks/cancel", body: { id: "task", by: "w:p", backend: "fap" } },
+      { path: "/api/native-tasks/release", body: { id: "task", by: "w:p", backend: "fap" } },
+    ]);
   });
 
   it("reads a remote native session page with CLI flags in read-only mode", async () => {

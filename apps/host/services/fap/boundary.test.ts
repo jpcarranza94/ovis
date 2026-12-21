@@ -1,6 +1,9 @@
 import { describe, expect, it } from "bun:test";
-import ts from "typescript-api";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
+import * as ts from "typescript/ast";
 import { HOME, isTestCode, read, relativeImports, repo, SOURCE_EXTENSIONS, stripComments } from "../../../../scripts/source-scan.ts";
+import { parseSourceFile } from "../../../../scripts/ts-api.ts";
 import { FOLDERS } from "../../layers.ts";
 
 const FAP = `${HOME.host}/services/fap`;
@@ -12,7 +15,7 @@ const CORE = Object.entries(FOLDERS).filter(([, layer]) => layer === "agents" ||
 function tracked(...folders: string[]): string[] {
   const listed = Bun.spawnSync(["git", "ls-files", "-z", "--", ...folders], { cwd: repo, stdout: "pipe", stderr: "pipe" });
   if (listed.exitCode !== 0) throw new Error(`git ls-files failed: ${listed.stderr.toString()}`);
-  return listed.stdout.toString().split("\0").filter((file) => file !== "");
+  return listed.stdout.toString().split("\0").filter((file) => file !== "" && existsSync(join(repo, file)));
 }
 
 const isSource = (file: string): boolean => SOURCE_EXTENSIONS.some((extension) => file.endsWith(extension));
@@ -50,7 +53,7 @@ function computedLoads(sources: readonly { file: string; code: string }[]): stri
   const found: string[] = [];
   for (const { file, code } of sources) {
     if (!CORE.some((folder) => file.startsWith(folder)) || isTestCode(file)) continue;
-    const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest, true);
+    const source = parseSourceFile(file, code);
     const visit = (node: ts.Node): void => {
       if (ts.isCallExpression(node) && (node.expression.kind === ts.SyntaxKind.ImportKeyword || (ts.isIdentifier(node.expression) && node.expression.text === "require"))) {
         const argument = node.arguments[0];
@@ -58,7 +61,7 @@ function computedLoads(sources: readonly { file: string; code: string }[]): stri
           found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
         }
       }
-      ts.forEachChild(node, visit);
+      node.forEachChild(visit);
     };
     visit(source);
   }
