@@ -181,6 +181,7 @@ export const DEVICES_ZH: Record<string, string> = {
   "That herdr session is added already.": "该 herdr 会话已添加。",
   "That herdr session is not running. Start it with herdr, then add it.": "该 herdr 会话未在运行。请用 herdr 启动它，然后再添加。",
   "That herdr session's socket is not one this account can use safely.": "该 herdr 会话的套接字不是此账户可以安全使用的。",
+  "Another Ovis serves that herdr session's herdr-core already. Close that Ovis, or open it.": "另一个 Ovis 已在提供该 herdr 会话的 herdr-core。请关闭那个 Ovis，或打开它。",
   "Open Ovis on the PC itself to add a connection.": "要添加连接，请在那台电脑上打开 Ovis。",
   "The PCs this PC knows could not be read.": "无法加载已保存的 SSH 连接列表。",
   "See the PCs this PC knows on this PC itself, or from a device paired with it directly.": "此 PC 已知的 PC 列表只能在此 PC 本机上，或在与它直接配对的设备上查看。",

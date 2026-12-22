@@ -38,8 +38,8 @@ export interface Machine {
   /** address: another PC's own Ovis added by its https address, paired as a device that drives it */
   /** session: another herdr session on this PC (`herdr --session <name>`), served by a child server of this one, no SSH */
   kind: "local" | "ssh" | "relay" | "hc" | "address" | "session";
-  /** a `session` PC's herdr socket on this PC, and its session name (absent for herdr's default session) */
-  local_session?: FoundHerdrSession;
+  /** a `session` PC's herdr socket on this PC, its session name (absent for herdr's default session), and `on_core` once it served herdr-core */
+  local_session?: LocalSession;
   /** Last observation from the core's machine list, for PCs reached through hc. */
   logout_warning?: LogoutWarning;
   target?: SshTarget | undefined;
@@ -371,6 +371,13 @@ export interface HerdrCoreFacts {
   login_env_missing?: true;
 }
 export interface FoundHerdrSession { socket_path: string; session?: string; label: string }
+/**
+ * A herdr session of this PC that GET /api/machines/local-sessions lists: `runtime`, the one that holds its panes now
+ * (herdr-core while its core of the same name answers), and `added`, the PC that serves it already.
+ */
+export type LocalHerdrSession = FoundHerdrSession & { runtime: "herdr" | "herdr-core"; added?: string };
+/** A `session` PC's session as saved: `on_core` once it served herdr-core's session of that name, which it keeps serving. */
+export type LocalSession = FoundHerdrSession & { on_core?: true };
 /**
  * `port`: the loopback port it answers on, to tell two on one PC apart (absent from a record saved before it was sent).
  * `newer_than_app`: it runs a newer release than this app, which must be updated before it can connect.

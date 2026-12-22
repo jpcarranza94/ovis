@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { hostname } from "node:os";
 import { basename, join } from "node:path";
-import { LOCAL_MACHINE, pcServerId, type AccountAddTarget, type FoundHerdrSession, type HerdrIdentity, type RemoteOvis, type Machine, type SetupStepCode, type MachineEvent, type MachineSettings, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateOffer, type SetupAction, type SetupJob, type SetupProgress, type SetupRequest, type SshTarget } from "../../../../packages/protocol/machines.ts";
+import { LOCAL_MACHINE, pcServerId, type AccountAddTarget, type HerdrIdentity, type LocalHerdrSession, type RemoteOvis, type Machine, type SetupStepCode, type MachineEvent, type MachineSettings, type PcInstallJob, type PcInstallRequest, type PcUpdateAll, type PcUpdateOffer, type SetupAction, type SetupJob, type SetupProgress, type SetupRequest, type SshTarget } from "../../../../packages/protocol/machines.ts";
 import type { ServerMessage, SessionSnapshot, HerdrPane } from "../../../../packages/protocol/protocol.ts";
 import type { PushService } from "../notify/push-payload.ts";
 import { questionMarks } from "../notify/question-book.ts";
@@ -42,9 +42,8 @@ import { warmSshAddresses } from "./ssh-address.ts";
 import { readMoveOffer } from "./remote-move.ts";
 import { MachineUpdates } from "./machines-updates.ts";
 import { accountTake as takeAccountOverSsh, inspectForAccount as inspectAccountOverSsh } from "./account-add-channel.ts";
-import { type HcMachine, type MachineBridge, startSessionBridge } from "../../herdr-core/machine-bridge.ts";
-import { chosenHerdrSocketStatus, discoverHerdrSessions, validHerdrSocket } from "../../herdr-host/herdr-discovery.ts";
-import { herdrSocketPath } from "../../herdr/channel.ts";
+import type { HcMachine, MachineBridge } from "../../herdr-core/machine-bridge.ts";
+import { checkLocalSession, listLocalSessions, localSessions, sessionRuntime } from "./local-sessions.ts";
 import { sameSocket } from "../../../../packages/hc/test-session.ts";
 import { addressBootId, addressOrigin, AddressPcError, AddressPcRefused, checkAddressTarget, loadAddressPcToken, openAddressPcForward, pairAddressPc, removeAddressPcToken, saveAddressPcToken } from "./address-pc.ts";
 import { predatesFinish, snapshotAfterStatus } from "../../../../packages/protocol/pane-status.ts";
@@ -131,7 +130,7 @@ export class MachineManager {
 
   constructor(readonly stateDir: string, private push: PushService, private completions: CompletionTracker, private readLocal: () => Promise<SessionSnapshot> = () => this.completions.readSnapshot(sessionSnapshot, labelOmoPanes),
     options: { restoreReplaced?: () => boolean; installer?: string; bootId?: string | undefined; localFinishEpoch?: () => string; now?: () => number; ownUpdate?: { pollMs?: number; startMs?: number; checkMs?: number; offerMs?: number }; moveOfferMs?: { idle: number; active: number }; previewProfile?: boolean; serverId?: (() => string | undefined) | undefined; sshCandidates?: SshCandidatesOptions | undefined; sessions?: Partial<LocalSessions> } = {}) {
-    this.sessions = { start: (pc, signal) => startSessionBridge(pc, stateDir, signal), status: (socket) => chosenHerdrSocketStatus(socket), find: () => discoverHerdrSessions(), served: () => herdrSocketPath(), ...options.sessions };
+    this.sessions = { ...localSessions(stateDir), ...options.sessions };
     this.bootId = options.bootId;
     this.sshCandidateOptions = options.sshCandidates ?? {};
     this.serverId = options.serverId;
@@ -949,19 +948,24 @@ export class MachineManager {
       return;
     }
     if (runtime.machine.kind === "session") {
-      const socket = runtime.machine.local_session!.socket_path;
+      const saved = runtime.machine.local_session!;
+      const socket = saved.socket_path;
       try {
         delete runtime.machine.herdr;
-        const status = await this.sessions.status(socket);
-        if (status !== "usable") throw new Error(status === "gone" ? "This herdr session is not running. Start it with herdr, and Ovis connects again." : "This herdr session's socket is not one this account can use safely.");
+        const onCore = await sessionRuntime(this.sessions, saved);
         if (generation !== runtime.generation || this.stopped) return;
         const prior = this.bridgeWork.get(runtime.machine.id) ?? Promise.resolve();
         await this.trackBridgeWork(runtime.machine.id, prior.catch(() => undefined).then(async () => {
           if (generation !== runtime.generation || this.stopped) return;
-          const bridge = await this.sessions.start({ id: runtime.machine.id, name: runtime.machine.name, socket }, this.stopping.signal);
+          const bridge = await this.sessions.start({ id: runtime.machine.id, name: runtime.machine.name, socket, core: onCore }, this.stopping.signal);
           if (generation !== runtime.generation || this.stopped) { await bridge.stop(); return; }
           runtime.session = bridge; runtime.endpoint = bridge.endpoint;
           void bridge.exited.then(() => this.lost(runtime, generation, new Error("This herdr session's server stopped")));
+          // served on herdr-core: it keeps serving it (sessionRuntime)
+          if (onCore && !saved.on_core) {
+            saved.on_core = true;
+            try { this.persist("session"); } catch (error) { console.warn("Could not save that a herdr session PC serves herdr-core:", error); }
+          }
         }));
         if (generation !== runtime.generation || this.stopped) return;
         await this.observe(runtime); this.emit();
@@ -1214,17 +1218,9 @@ export class MachineManager {
     return runtime.machine;
   }
 
-  /**
-   * The herdr sessions running on this PC that a `session` PC can serve: not the one this server serves itself, each
-   * with the id of the PC that serves it already (`added`).
-   */
-  async listLocalSessions(): Promise<(FoundHerdrSession & { added?: string })[]> {
-    // one spelling of each (sameSocket): discovery names a socket through its folder's real path, HERDR_SOCKET may not
-    const served = sameSocket(this.sessions.served());
-    return (await this.sessions.find()).filter((found) => sameSocket(found.socket_path) !== served).map((found) => {
-      const added = this.sessionPcAt(found.socket_path);
-      return added ? { ...found, added: added.machine.id } : found;
-    });
+  /** The herdr sessions running on this PC that a `session` PC can serve (local-sessions.ts listLocalSessions). */
+  listLocalSessions(): Promise<LocalHerdrSession[]> {
+    return listLocalSessions(this.sessions, (socket) => this.sessionPcAt(socket)?.machine);
   }
   private sessionPcAt(socket: string): Runtime | undefined {
     const wanted = sameSocket(socket);
@@ -1232,24 +1228,18 @@ export class MachineManager {
   }
   /**
    * Add a connection → a herdr session of this PC: a PC served by a child server of this one (startSessionBridge), with
-   * no SSH, no install and no update of its own. `socket` must be this account's herdr socket, answering now
-   * (chosenHerdrSocketStatus), and not the one this server serves.
+   * no SSH, no install and no update of its own, as checkLocalSession takes it.
    */
   async addLocalSession(socket: unknown, name?: unknown): Promise<Machine> {
     if (this.stopped) throw new Error("Server stopping");
-    if (!validHerdrSocket(socket)) throw new LocalSessionError("invalid", "Choose a herdr session of this PC.");
     if (name !== undefined && (typeof name !== "string" || !name.trim() || name.length > 100)) throw new LocalSessionError("invalid", "Enter a PC name (1–100 characters)");
-    if (sameSocket(socket) === sameSocket(this.sessions.served())) throw new LocalSessionError("served", "This Ovis serves that herdr session already: it is this PC.");
-    if (this.sessionPcAt(socket)) throw new LocalSessionError("added", "That herdr session is added already.");
-    const status = await this.sessions.status(socket);
-    if (status !== "usable") throw new LocalSessionError(status, status === "gone" ? "That herdr session is not running. Start it with herdr, then add it." : "That herdr session's socket is not one this account can use safely.");
+    const pcAt = (at: string) => this.sessionPcAt(at)?.machine;
+    const local_session = await checkLocalSession(this.sessions, socket, pcAt);
     if (this.stopped) throw new Error("Server stopping");
-    if (this.sessionPcAt(socket)) throw new LocalSessionError("added", "That herdr session is added already.");
-    const session = /\/sessions\/([a-zA-Z0-9_-]{1,64})\/herdr\.sock$/.exec(socket)?.[1];
-    const label = session ?? "Default session";
+    if (pcAt(local_session.socket_path)) throw new LocalSessionError("added", "That herdr session is added already.");
     const runtime = this.runtime({
-      id: randomUUID(), name: typeof name === "string" ? name.trim() : `${hostname()} · ${label}`.slice(0, 100), kind: "session",
-      local_session: { socket_path: socket, label, ...(session ? { session } : {}) }, enabled: true, state: "connecting", error: null, snapshot: null,
+      id: randomUUID(), name: typeof name === "string" ? name.trim() : `${hostname()} · ${local_session.label}`.slice(0, 100), kind: "session",
+      local_session, enabled: true, state: "connecting", error: null, snapshot: null,
     });
     this.machines.set(runtime.machine.id, runtime);
     try { this.persist("session"); }

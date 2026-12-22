@@ -181,6 +181,7 @@ export const DEVICES_JA: Record<string, string> = {
   "That herdr session is added already.": "その herdr セッションはすでに追加されています。",
   "That herdr session is not running. Start it with herdr, then add it.": "その herdr セッションは実行されていません。herdr で起動してから追加してください。",
   "That herdr session's socket is not one this account can use safely.": "その herdr セッションのソケットは、このアカウントが安全に使えるものではありません。",
+  "Another Ovis serves that herdr session's herdr-core already. Close that Ovis, or open it.": "別の Ovis がその herdr セッションの herdr-core をすでに提供しています。その Ovis を閉じるか、そちらを開いてください。",
   "Open Ovis on the PC itself to add a connection.": "接続を追加するには、その PC で Ovis を開いてください。",
   "The PCs this PC knows could not be read.": "この PC が知っている PC を読み込めませんでした。",
   "See the PCs this PC knows on this PC itself, or from a device paired with it directly.": "この PC が知っている PC の一覧は、この PC 自身か、この PC と直接ペアリングしたデバイスで表示できます。",

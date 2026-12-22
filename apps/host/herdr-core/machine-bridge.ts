@@ -1,7 +1,9 @@
 import { entryCommand, ROOT } from "../platform/entries.ts";
 import { checkStateFolder, stateSubfolder } from "../platform/state-folder.ts";
 import type { HcConnection } from "../../../packages/hc/connection.ts";
-import { hcBin } from "./runtime.ts";
+import { HC_MOVED, hcBin } from "./runtime.ts";
+import { coreAnswers } from "../../../packages/hc/core-socket.ts";
+import { coreEndpoint, CoreLockRefusal, readServer, refusalText, takeCoreLock } from "./core-lock.ts";
 import { HC_UPDATE_REQUIRED, supportedHcVersion } from "../../../packages/protocol/hc-version.ts";
 import { logoutWarning } from "../../../packages/protocol/logout-warning.ts";
 import type { LogoutWarning } from "../../../packages/protocol/protocol.ts";
@@ -109,19 +111,52 @@ export const NOT_SESSION_ENV = /^(?:PORT|HOST|HERDR_SOCKET|HERDR_SOCKET_PATH|HC_
 
 /**
  * Another herdr session on this PC (`herdr --session <name>`): this server's own code, in a process of its own, serving
- * the herdr API of that session's socket on loopback, as an SSH PC's bridge serves its own (apps/host/remote-entry.ts).
- * It is this PC and this account, so it keeps this server's environment and home: the agents' files here are that
- * session's too. It always serves that session's own herdr (OVIS_RUNTIME=herdr), whatever runtime this server serves.
- * Its state lives under `stateDir`; it ends with this server (it holds the stdin this one keeps open).
+ * that session's herdr API on loopback, as an SSH PC's bridge serves its own (apps/host/remote-entry.ts). It is this PC
+ * and this account, so it keeps this server's environment and home: the agents' files here are that session's too.
+ * It serves that session's herdr socket (OVIS_RUNTIME=herdr), or, with `core`, herdr-core's session of that name
+ * (OVIS_RUNTIME=herdr-core, HC_SESSION and HC_SOCKET pinned to the socket checked): it then runs an adapter of its own
+ * and takes that core's lock (core-lock.ts), whatever runtime this server serves. Its state lives under `stateDir`; it
+ * ends with this server (it holds the stdin this one keeps open).
  */
-export async function startSessionBridge(pc: { id: string; name: string; socket: string }, stateDir: string, signal?: AbortSignal): Promise<MachineBridge> {
+export async function startSessionBridge(pc: { id: string; name: string; socket: string; core?: { session: string; socket: string } | undefined }, stateDir: string, signal?: AbortSignal): Promise<MachineBridge> {
   // made under this server's own checked folder one level at a time, as a herdr-core machine's (above)
   const dir = stateSubfolder(stateSubfolder(stateDir, "local-sessions"), pc.id);
   checkStateFolder(dir);
-  const env: Record<string, string> = {};
-  for (const [name, value] of Object.entries(process.env)) if (value !== undefined && !NOT_SESSION_ENV.test(name)) env[name] = value;
-  return startChildServer(pc.name, { ...env, HERDR_SOCKET: pc.socket, OVIS_RUNTIME: "herdr", OVIS_LOCAL_SESSION_STATE: dir }, signal);
+  return startChildServer(pc.name, sessionEnv(pc, dir), signal);
 }
+
+/** A session's server's environment (startSessionBridge): this server's, less NOT_SESSION_ENV, and that session's runtime. */
+export function sessionEnv(pc: { socket: string; core?: { session: string; socket: string } | undefined }, dir: string, from: Record<string, string | undefined> = process.env, bin = hcBin()): Record<string, string> {
+  const env: Record<string, string> = {};
+  for (const [name, value] of Object.entries(from)) if (value !== undefined && !NOT_SESSION_ENV.test(name)) env[name] = value;
+  // the hc this server found or was given; without one the child looks for hc as any server does (findHc)
+  const runtime = pc.core
+    ? { OVIS_RUNTIME: "herdr-core", HC_SESSION: pc.core.session, HC_SOCKET: pc.core.socket, ...(bin !== "hc" && bin !== HC_MOVED ? { OVIS_HC_BIN: bin } : {}) }
+    : { OVIS_RUNTIME: "herdr" };
+  return { ...env, HERDR_SOCKET: pc.socket, ...runtime, OVIS_LOCAL_SESSION_STATE: dir };
+}
+
+/**
+ * Whether the herdr-core at `socket` answers and no other Ovis holds its lock (core-lock.ts), checked before a session's
+ * server is started for it: the lock is taken and let go of at once, never held here, so the holder keeps it and the
+ * PC shows its words (refusalText) instead of starting a server that would be refused.
+ */
+export async function sessionCoreStatus(socket: string): Promise<"usable" | "gone" | { refused: string }> {
+  if (!await coreAnswers(socket)) return "gone";
+  try {
+    const endpoint = coreEndpoint(socket);
+    const release = takeCoreLock(endpoint);
+    if (release === null) return { refused: refusalText(await readServer(endpoint.path), endpoint.path) };
+    release();
+    return "usable";
+  } catch (error) {
+    if (error instanceof CoreLockRefusal) return { refused: error.message };
+    throw error;
+  }
+}
+
+/** The child said why it may not serve (a herdr-core another Ovis holds, say) before it ended: its own words. */
+export class ChildRefused extends Error {}
 
 /** Starts machine-entry.ts with `env`, and waits for the port and token it answers on. `label` names it in errors. */
 async function startChildServer(label: string, env: Record<string, string>, signal?: AbortSignal): Promise<MachineBridge> {
@@ -130,6 +165,7 @@ async function startChildServer(label: string, env: Record<string, string>, sign
     cwd: ROOT, env, windowsHide: true, stdin: "pipe", stdout: "inherit", stderr: "inherit",
     ipc(message) {
       if (message?.type === "ready" && Number.isInteger(message.port) && typeof message.token === "string") ready.resolve({ port: message.port, token: message.token });
+      if (message?.type === "refused" && typeof message.message === "string") ready.reject(new ChildRefused(message.message));
     },
   });
   let stopTimer: ReturnType<typeof setTimeout> | undefined;

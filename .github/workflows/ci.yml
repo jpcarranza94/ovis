@@ -441,6 +441,7 @@ jobs:
             ./apps/cli/plugin-tui.contract.test.ts
             ./apps/host/herdr-core/core-lock.live.test.ts
             ./apps/host/herdr-core/attach-session.contract.test.ts
+            ./apps/host/herdr-core/session-core.contract.test.ts
             ./apps/desktop/src/coreSession.live.test.ts
             ./apps/host/herdr-core/live.test.ts
             ./apps/host/agents/resume-report.live.test.ts

@@ -181,6 +181,7 @@ export const DEVICES_KO: Record<string, string> = {
   "That herdr session is added already.": "그 herdr 세션은 이미 추가되었습니다.",
   "That herdr session is not running. Start it with herdr, then add it.": "그 herdr 세션이 실행 중이 아닙니다. herdr로 시작한 다음 추가하세요.",
   "That herdr session's socket is not one this account can use safely.": "그 herdr 세션의 소켓은 이 계정이 안전하게 쓸 수 있는 것이 아닙니다.",
+  "Another Ovis serves that herdr session's herdr-core already. Close that Ovis, or open it.": "다른 Ovis가 이미 그 herdr 세션의 herdr-core를 제공하고 있습니다. 그 Ovis를 닫거나 그쪽을 여세요.",
   "Open Ovis on the PC itself to add a connection.": "연결을 추가하려면 그 PC에서 Ovis를 여세요.",
   "The PCs this PC knows could not be read.": "저장된 SSH 연결 목록을 불러오지 못했습니다.",
   "See the PCs this PC knows on this PC itself, or from a device paired with it directly.": "이 PC가 아는 PC 목록은 이 PC에서 직접, 또는 이 PC와 직접 페어링한 기기에서 볼 수 있습니다.",

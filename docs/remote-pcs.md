@@ -7,41 +7,74 @@ The **Tailscale** tab lists the PCs of your own Tailscale login, one row a PC: s
 ## Other herdr sessions on this PC
 
 You can run more than one herdr session on one PC, for example `herdr --session work` beside the
-default session. One Ovis can show all of them. You do not need SSH for this.
+default session. One Ovis can show all of them. You do not need SSH for this. The session can run
+on herdr or on herdr-core.
 
-1. Start the other session with herdr, for example `herdr --session work server`.
+1. Start the other session, for example `herdr --session work server`, or move it to herdr-core.
 2. Open **Settings → PCs & devices → Add a connection → SSH**.
-3. Under **herdr sessions on this PC**, press the name of the session.
+3. Under **herdr sessions on this PC**, press the name of the session. A session on herdr-core
+   shows "· herdr-core" after its name.
 
 The session then shows in the sidebar as a PC of its own. Rename, turn off, hide or remove it as
 any other PC.
 
 How it works:
 
-- Ovis finds the sessions as `GET /api/machines/local-sessions` does: the sockets under this
-  account's herdr folders (`~/.config/herdr/herdr.sock` and `~/.config/herdr/sessions/<name>/herdr.sock`)
-  that answer. The list does not show the session that this Ovis serves itself (`HERDR_SOCKET`).
-- Ovis starts a child server of its own for each added session. The child serves that session's
-  socket on `127.0.0.1` only, with a token of its own, and Ovis connects to it as to an SSH PC's
-  bridge. The child uses this account, this home folder and this server's environment, so files,
-  transcripts and agents work as on this PC. It always serves the session's own herdr, also when
-  this Ovis serves herdr-core.
-- Before each connection, Ovis checks the socket with the same rules as for a chosen session on a
-  remote PC: it must be a socket of this account, under this account's herdr folders, reached
-  through no link, and it must answer. Ovis refuses another socket.
-- When the session stops, the PC shows **Reconnecting…** and Ovis stops its child server. Ovis
-  tries again with the usual back-off (1 to 60 seconds). It does not start the session. When the
-  session runs again, the PC connects again. **Check again** tries at once.
+- Ovis finds the sessions as `GET /api/machines/local-sessions` does:
+  - herdr's sockets under this account's herdr folders (`~/.config/herdr/herdr.sock` and
+    `~/.config/herdr/sessions/<name>/herdr.sock`) that answer.
+  - herdr-core's sessions whose core answers where hc puts session sockets
+    (`$XDG_RUNTIME_DIR/herdr-core/<name>.sock`, or `~/.local/state/herdr-core/<name>/<name>.sock` on
+    macOS). Ovis does not look for a socket that `HC_SOCKET` or hc's `config.toml` names. Ovis does
+    not show the desktop app's own core (`ovis`), and it does not list herdr-core sessions on Windows.
+- One session is one row. herdr's session `<name>` and herdr-core's session `<name>` are the same
+  session. herdr's default session and herdr-core's `default` session are the same session.
+- The list does not show the session that this Ovis serves itself, on either runtime: its herdr
+  socket (on herdr-core, the herdr socket it was started for) and the core that it holds.
+- Ovis starts a child server of its own for each added session. The child serves that session on
+  `127.0.0.1` only, with a token of its own. Ovis connects to it as to an SSH PC's bridge. The
+  child uses this account, this home folder and this server's environment, so files, transcripts
+  and agents work as on this PC.
+- Before each connection, Ovis selects the runtime that holds the session's panes:
+  - When herdr-core's session of that name answers, or the PC served herdr-core before, the child
+    serves herdr-core (`OVIS_RUNTIME=herdr-core`, `HC_SESSION=<name>`, and `HC_SOCKET` set to the
+    socket that Ovis checked). The child runs an adapter of its own in `<stateDir>/local-sessions/<id>/hc/`. After a
+    move to herdr-core, herdr keeps running with its shells, but the panes are on herdr-core.
+  - Otherwise the child serves herdr's socket. Ovis checks the socket with the same rules as for a
+    chosen session on a remote PC: it must be a socket of this account, under this account's herdr
+    folders, reached through no link, and it must answer. Ovis refuses another socket.
+  - This runtime can be different from the runtime that this Ovis serves.
+- One Ovis serves one herdr-core. The child holds the core's lock while it runs. Before it starts the
+  child, Ovis checks the lock. When another Ovis serves that core, Ovis does not start the child, and
+  the PC shows which Ovis serves the core and where to open it. Ovis tries again with the usual
+  back-off. When you turn off or remove the PC, the child stops and lets go of the lock.
+- When a herdr session stops, the PC shows **Reconnecting…** and Ovis stops its child server. Ovis
+  tries again with the usual back-off (1 to 60 seconds). It does not start herdr. When the session
+  runs again, the PC connects again. **Check again** tries at once. When the child server stops or
+  fails to start (for example, another Ovis holds the core), Ovis also tries again with this back-off.
+- A PC that served herdr-core once keeps serving herdr-core. Ovis saves this in the PC
+  (`"on_core": true`). When that core does not run, the child starts it, as any Ovis on
+  herdr-core starts its core. Ovis does not serve herdr's server in its place, also when herdr's
+  server runs. To serve herdr's server again, remove the PC, stop the core, and add the session
+  again.
 - There is nothing to install or update: the child is this Ovis. Update, setup and a move to
   herdr-core are refused for such a PC. Update this Ovis instead.
 - Ovis saves these PCs in `<stateDir>/local-sessions.json`, apart from `machines.json`, so an older
-  release that does not know them still starts. Each child keeps its state in
-  `<stateDir>/local-sessions/<id>/`.
+  release that does not know them still starts. Ovis saves the session's herdr socket, its name,
+  and `on_core` after the PC served herdr-core. A PC saved without `on_core` (as the first release
+  of this feature saved it) loads, and Ovis selects its runtime before each connection. For a
+  session that runs on herdr-core only, the socket is where herdr puts that session's socket. Each
+  child keeps its state in `<stateDir>/local-sessions/<id>/`.
+
+`GET /api/machines/local-sessions` answers `{ "sessions": [...] }`. Each row has `socket_path`,
+`label`, `session` (absent for the default session), `runtime` (`herdr` or `herdr-core`, the runtime
+that holds its panes now) and `added` (the id of the PC that serves it, when it is added).
 
 `POST /api/machines/local-sessions` with `{ "socket_path": "…" }` adds a session. It answers
 `local_session_invalid` (400), `local_session_served` (409, the session this Ovis serves),
-`local_session_added` (409), `local_session_gone` (409, not running) or `local_session_refused`
-(403, a socket this account cannot use safely). Both routes are for the owner only.
+`local_session_added` (409), `local_session_held` (409, another Ovis serves its herdr-core),
+`local_session_gone` (409, not running) or `local_session_refused` (403, a socket this account
+cannot use safely). Both routes are for the owner only.
 
 **Machines already saved in herdr appear automatically.** The connection server reads its account's
 `herdr machine list --json` at startup and every five seconds after the previous read finishes. Failed reads back off up to five minutes and
