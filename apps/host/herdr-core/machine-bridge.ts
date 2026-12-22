@@ -101,9 +101,11 @@ export async function startMachineBridge(machine: Pick<HcMachine, "id" | "name">
 
 /**
  * What a session's server leaves out of this server's environment: what makes this server the one it is (its port,
- * token, state folder, profile and runtime, a herdr-core machine's or session's names) and its own herdr's address.
+ * token, boot id, state folder, profile and runtime, a herdr-core machine's or session's names) and its own herdr's
+ * address. The boot id stays out so each child start has an order epoch of its own: a child that started again under
+ * the parent's epoch would count read_seq from zero, and its snapshots would lose to the cached one.
  */
-export const NOT_SESSION_ENV = /^(?:PORT|HOST|HERDR_SOCKET|HERDR_SOCKET_PATH|HC_SESSION|HC_SOCKET|OVIS_(?:TOKEN|STATE_DIR|RUNTIME|FIRST_RUNTIME|PROFILE|PREVIEW|PREVIEW_PROFILE|REMOTE|MANAGED|HC_.*))$/;
+export const NOT_SESSION_ENV = /^(?:PORT|HOST|HERDR_SOCKET|HERDR_SOCKET_PATH|HC_SESSION|HC_SOCKET|OVIS_(?:TOKEN|BOOT_ID|STATE_DIR|RUNTIME|FIRST_RUNTIME|PROFILE|PREVIEW|PREVIEW_PROFILE|REMOTE|MANAGED|HC_.*))$/;
 
 /**
  * Another herdr session on this PC (`herdr --session <name>`): this server's own code, in a process of its own, serving

@@ -247,7 +247,7 @@ describe("savedSession", () => {
 
 describe("a session server's environment", () => {
   it("leaves out what makes this server the one it is, and keeps the rest", () => {
-    for (const name of ["PORT", "HOST", "HERDR_SOCKET", "HERDR_SOCKET_PATH", "HC_SESSION", "HC_SOCKET", "OVIS_TOKEN", "OVIS_STATE_DIR", "OVIS_RUNTIME", "OVIS_FIRST_RUNTIME", "OVIS_PROFILE", "OVIS_PREVIEW", "OVIS_PREVIEW_PROFILE", "OVIS_REMOTE", "OVIS_MANAGED", "OVIS_HC_MACHINE", "OVIS_HC_BIN"]) {
+    for (const name of ["PORT", "HOST", "HERDR_SOCKET", "HERDR_SOCKET_PATH", "HC_SESSION", "HC_SOCKET", "OVIS_TOKEN", "OVIS_BOOT_ID", "OVIS_STATE_DIR", "OVIS_RUNTIME", "OVIS_FIRST_RUNTIME", "OVIS_PROFILE", "OVIS_PREVIEW", "OVIS_PREVIEW_PROFILE", "OVIS_REMOTE", "OVIS_MANAGED", "OVIS_HC_MACHINE", "OVIS_HC_BIN"]) {
       expect(NOT_SESSION_ENV.test(name)).toBe(true);
     }
     for (const name of ["HOME", "PATH", "OVIS_HERDR_BIN", "OVIS_PTY_SIDECAR_BIN", "OVIS_TELEMETRY", "HERDR_TEST_SESSION", "XDG_CONFIG_HOME", "OVIS_TOKENS", "SHOST"]) {
