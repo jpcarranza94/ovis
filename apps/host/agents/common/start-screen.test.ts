@@ -1,8 +1,8 @@
 import { describe, expect, it } from "bun:test";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { agyInterruptedAtRest, agyStatusRowAtRest, agyStartScreenUnused, codexStartScreenUnused, codexUsageNotice, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
+import { agyInterruptedAtRest, agyStatusRowAtRest, agyStartScreenCleared, agyStartScreenUnused, codexStartScreenUnused, codexUsageNotice, opencodeStartScreenUnused, promptBoxEmpty, promptBoxHintOnly, readsStartScreen, startScreenMetadata } from "./start-screen.ts";
 import { isCustomAgyStatusRow } from "../../dialogs/agy.ts";
 
 const AGY = [
@@ -43,13 +43,6 @@ const CODEX = [
   "  ← for agents · ? for shortcuts",
 ].join("\n");
 
-const GJC = [
-  "│                 [ ⬢ Anthropic Opus 5.5 ]                 │ ─────────────── │",
-  "╰──────────────────────────────────────────────────────────┴─────────────────╯",
-  " ⬢ opus-5.5 · ◉ xhigh · 1.5% / ⑂ main / 📁 …/test-project ───── (sub) / v0.17.7",
-  "│ > Type your message... ⌥Q: Queue (busy) · ⇧⇥: Thinking │",
-].join("\n");
-
 const PI = [
   "\u2500".repeat(80),
   "",
@@ -62,6 +55,10 @@ describe("startScreenMetadata", () => {
   it("reads Claude Code's model under its title, as the id its transcript records", () => {
     expect(startScreenMetadata("claude-transcript", CLAUDE)).toEqual({ model: "claude-haiku-5-5", reasoning_effort: null });
     expect(startScreenMetadata("claude-transcript", CLAUDE.replace("Haiku 5.5", "Sonnet 5"))).toEqual({ model: "claude-sonnet-5", reasoning_effort: null });
+    // 2.1.354 once an effort was picked, by /effort or --effort
+    expect(startScreenMetadata("claude-transcript", CLAUDE.replace("Haiku 5.5", "Opus 5.6 with xhigh effort"))).toEqual({ model: "claude-opus-5-6", reasoning_effort: "xhigh" });
+    // the last Claude started in the terminal is the one that runs
+    expect(startScreenMetadata("claude-transcript", `${CLAUDE.replace("Haiku 5.5", "Opus 5.6 with xhigh effort")}\n$ claude\n${CLAUDE}`)).toEqual({ model: "claude-haiku-5-5", reasoning_effort: null });
   });
 
   it("names no Claude model it cannot give an id for certain", () => {
@@ -157,6 +154,8 @@ describe("startScreenMetadata", () => {
     expect(agyStartScreenUnused(screen + status)).toBeFalse();
     expect(agyStartScreenUnused(screen + status.trim(), paste)).toBeFalse();
     expect(agyStartScreenUnused(screen + "esc to cancel    Gemini Neon · high".padStart(40), paste)).toBeFalse();
+    const queued = "  Press up to edit queued messages   Gemini Neon · high";
+    expect(agyStartScreenUnused(screen.replaceAll(rule, "─".repeat(queued.length)) + queued, paste)).toBeFalse();
     expect(agyStartScreenUnused(screen + "Switch Model".padStart(40), paste)).toBeFalse();
     expect(agyStartScreenUnused(screen + status + "\n  Menu", paste)).toBeFalse();
   });
@@ -216,6 +215,18 @@ describe("startScreenMetadata", () => {
     expect(startScreenMetadata("agy-transcript", crlf)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
   });
 
+  it("keeps Agy's queue editing hint out of the model and leaves readiness unknown", () => {
+    const hint = "Press up to edit queued messages";
+    const read = (row: string) => startScreenMetadata("agy-transcript", AGY.replace(" ? for shortcuts   Gemini 3.8 Flash · high", row));
+    expect(read(`  ${hint}   Gemini Neon · high`)).toEqual({ model: "Gemini Neon", reasoning_effort: "high" });
+    expect(read(`${hint}    auto · Gemini 4 Carbon · medium ▇ 82%(3h) · 2 task(s) · /tasks\r`))
+      .toEqual({ model: "Gemini 4 Carbon", reasoning_effort: "medium" });
+    for (const row of [`  ${hint}`, `  ${hint} · high`, `  ${hint}   Gemini Neon ·`]) {
+      expect(read(row)).toEqual({ model: null, reasoning_effort: null });
+    }
+    expect(agyStatusRowAtRest(`  ${hint}   Gemini Neon · high`)).toBeNull();
+  });
+
   it("reads Antigravity's status row with built-in usage indicators appended", () => {
     const quota = AGY.replace("Gemini 3.8 Flash · high", "Gemini 4 Neon · high ▇ 82%");
     expect(startScreenMetadata("agy-transcript", quota)).toEqual({ model: "Gemini 4 Neon", reasoning_effort: "high" });
@@ -273,6 +284,9 @@ describe("startScreenMetadata", () => {
     for (const running of ["esc to cancel                         auto · Gemini 4 Neon · high", "esc to cancel   auto · Gemini 4 Neon · high ▇ 82%(3h)", "esc to cancel   Gemini 4 Neon · high · 1 task(s) · /tasks"]) {
       expect(agyInterruptedAtRest(screen(status, running), isCustomAgyStatusRow)).toBe(false);
     }
+    const queued = screen(status, "Press up to edit queued messages   auto · Gemini Neon · high");
+    expect(agyInterruptedAtRest(queued, isCustomAgyStatusRow)).toBe(false);
+    expect(promptBoxEmpty(queued, ">", "", isCustomAgyStatusRow)).toBeNull();
     // a row that is no custom status (a shell prompt after Agy exited, two of them) is none
     expect(agyInterruptedAtRest(screen(status, "user@host:~$"), isCustomAgyStatusRow)).toBe(false);
     expect(agyInterruptedAtRest(screen(status, custom, custom), isCustomAgyStatusRow)).toBe(false);
@@ -294,11 +308,6 @@ describe("startScreenMetadata", () => {
     // the banner and a quoted picker are not the row; a missing row names none
     expect(startScreenMetadata("agy-transcript", AGY.replace("? for shortcuts   Gemini 3.8 Flash · high", "? for shortcuts"))).toEqual({ model: null, reasoning_effort: null });
     expect(startScreenMetadata("agy-transcript", AGY.replace("? for shortcuts   Gemini 3.8 Flash · high", "Switch Model\n> Gemini 3.1 Pro (Low)"))).toEqual({ model: null, reasoning_effort: null });
-  });
-
-  it("reads gjc's status line, keeping a model it has no id for as gjc wrote it", () => {
-    expect(startScreenMetadata("gjc-transcript", GJC)).toEqual({ model: "claude-opus-5-5", reasoning_effort: "xhigh" });
-    expect(startScreenMetadata("gjc-transcript", GJC.replace("opus-5.5", "kimi-k3"))).toEqual({ model: "kimi-k3", reasoning_effort: "xhigh" });
   });
 
   it("reads Pi's model id and thinking level from its footer's stats row", () => {
@@ -341,6 +350,7 @@ describe("Agy's status row", () => {
 describe("Agy's input box, as the move reads it", () => {
   const rule = "─".repeat(60);
   const screen = (row: string) => ["● answer", "", rule, row, rule, "? for shortcuts                       auto · Gemini 4 Neon · high", ""].join("\n");
+  const paint = (row: string, color = "38;5;8") => screen(row).replace("? for shortcuts", `\x1b[${color}m? for shortcuts\x1b[0m`);
 
   it("reads empty only when the prompt mark stands alone in it", () => {
     expect(promptBoxEmpty(screen(">"), ">")).toBe(true);
@@ -362,23 +372,34 @@ describe("Agy's input box, as the move reads it", () => {
   it("takes a fresh Agy's grey hint for an empty box, and typed text for a draft", () => {
     const hint = screen("> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)");
     expect(promptBoxEmpty(hint, ">")).toBe(false);
-    expect(promptBoxHintOnly(hint, screen("\x1b[0m\x1b[38;5;12m> \x1b[0m\x1b[38;5;8mAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\x1b[0m\r"), ">")).toBe(true);
-    expect(promptBoxHintOnly(screen("> typed draft"), screen("\x1b[0m\x1b[38;5;12m> \x1b[0mtyped draft\r"), ">")).toBe(false);
-    expect(promptBoxHintOnly(screen("> hint typed"), screen("\x1b[38;5;12m> \x1b[0m\x1b[38;5;8mhint\x1b[0m typed"), ">")).toBe(false);
+    expect(promptBoxHintOnly(hint, paint("\x1b[0m\x1b[38;5;12m> \x1b[0m\x1b[38;5;8mAuto mode: edits & safe commands auto-approved (shift+tab to cycle)\x1b[0m\r"), ">")).toBe(true);
+    expect(promptBoxHintOnly(screen("> typed draft"), paint("\x1b[0m\x1b[38;5;12m> \x1b[0mtyped draft\r"), ">")).toBe(false);
+    expect(promptBoxHintOnly(screen("> hint typed"), paint("\x1b[38;5;12m> \x1b[0m\x1b[38;5;8mhint\x1b[0m typed"), ">")).toBe(false);
     // the colors dropped (herdr's detection read): no grey seen, so not taken for empty
     expect(promptBoxHintOnly(hint, hint, ">")).toBe(false);
   });
 
+  it("requires the muted shortcut text on the same screen, even for palette grey", () => {
+    const hint = screen("> hint"), row = "> \x1b[38;5;8mhint";
+    expect(promptBoxHintOnly(hint, screen(row), ">")).toBe(false);
+    expect(promptBoxHintOnly(hint, paint(row, "38;2;95;99;104"), ">")).toBe(false);
+    expect(promptBoxHintOnly(hint, paint(row).replace("shortcuts", "choices"), ">")).toBe(false);
+    expect(promptBoxHintOnly(hint, paint(row).replace("shortcuts", "\x1b[39mshortcuts"), ">")).toBe(false);
+    expect(promptBoxHintOnly(hint, paint(row) + screen("> hint"), ">")).toBe(false);
+    expect(promptBoxHintOnly(hint, paint("> \x1b[38;2;86;93;101mhint", "38;2;86;93;101"), ">")).toBe(true);
+  });
+
   it("ends the grey at the default foreground or another color, and reads an extended color whole", () => {
     // text typed after the hint whose grey a default-foreground reset (39) ended, not a full reset
-    expect(promptBoxHintOnly(screen("> hint typed"), screen("\x1b[38;5;12m> \x1b[38;5;8mhint\x1b[39m typed"), ">")).toBe(false);
+    expect(promptBoxHintOnly(screen("> hint typed"), paint("\x1b[38;5;12m> \x1b[38;5;8mhint\x1b[39m typed"), ">")).toBe(false);
     // green from the 256-color palette (38;5;2): its 2 is no dim code
-    expect(promptBoxHintOnly(screen("> green"), screen("\x1b[38;5;12m> \x1b[38;5;2mgreen\x1b[0m"), ">")).toBe(false);
-    expect(promptBoxHintOnly(screen("> green"), screen("\x1b[38;5;12m> \x1b[38;2;0;200;0mgreen\x1b[0m"), ">")).toBe(false);
+    expect(promptBoxHintOnly(screen("> green"), paint("\x1b[38;5;12m> \x1b[38;5;2mgreen\x1b[0m"), ">")).toBe(false);
+    expect(promptBoxHintOnly(screen("> green"), paint("\x1b[38;5;12m> \x1b[38;2;0;200;0mgreen\x1b[0m"), ">")).toBe(false);
     // bright black, dim, and grey set together with a background, stay grey
-    expect(promptBoxHintOnly(screen("> hint"), screen("\x1b[38;5;12m> \x1b[90mhint\x1b[0m"), ">")).toBe(true);
-    expect(promptBoxHintOnly(screen("> hint"), screen("\x1b[38;5;12m> \x1b[2mhint\x1b[0m"), ">")).toBe(true);
-    expect(promptBoxHintOnly(screen("> hint"), screen("\x1b[38;5;12m> \x1b[48;5;2;38;5;8mhint\x1b[0m"), ">")).toBe(true);
+    expect(promptBoxHintOnly(screen("> hint"), paint("\x1b[38;5;12m> \x1b[90mhint\x1b[0m", "90"), ">")).toBe(true);
+    expect(promptBoxHintOnly(screen("> hint"), paint("\x1b[38;5;12m> \x1b[0;2mhint\x1b[0m", "2"), ">")).toBe(true);
+    expect(promptBoxHintOnly(screen("> hint"), paint("\x1b[38;5;12m> \x1b[2mhint\x1b[0m", "2"), ">")).toBe(false);
+    expect(promptBoxHintOnly(screen("> hint"), paint("\x1b[38;5;12m> \x1b[48;5;2;38;5;8mhint\x1b[0m"), ">")).toBe(true);
   });
 });
 
@@ -551,5 +572,22 @@ describe("Codex's start screen under its usage notices", () => {
     expect(codexUsageNotice(["⚠ weekly limit: 14% left · resets soon · /status"])).toBeNull();
     expect(codexUsageNotice(["⚠ weekly limit: 14% left · /status · /status"])).toBeNull();
     expect(codexUsageNotice(["• weekly limit: 14% left · /status"])).toBeNull();
+  });
+});
+
+describe("agyStartScreenCleared", () => {
+  const footer = "? for shortcuts          Gemini Neon · high", rule = "─".repeat(44);
+  it.each(["", "\n \n", footer, `$ agy\n\n${footer}\n`, `> agy\n${footer}`])("is a start screen not drawn again yet (%#)", (screen) => {
+    expect(agyStartScreenCleared(screen)).toBeTrue();
+  });
+  it.each([`Antigravity CLI 1.6.2\n${rule}\n>\n${rule}\n${footer}`, "$ agy", "esc to cancel", `${footer}\nSwitch Model`,
+    "Keyboard: ↑/↓ Navigate  esc Close\n          Gemini Neon · high"])("is no other screen (%#)", (screen) => {
+    expect(agyStartScreenCleared(screen)).toBeFalse();
+  });
+  it("is none of Agy's recorded questions", () => {
+    const folder = join(import.meta.dir, "../../fixtures");
+    const names = readdirSync(folder).filter((name) => /^agy-1\..*\.txt$/u.test(name));
+    expect(names.length).toBeGreaterThan(10);
+    expect(names.filter((name) => agyStartScreenCleared(readFileSync(join(folder, name), "utf8")))).toEqual([]);
   });
 });

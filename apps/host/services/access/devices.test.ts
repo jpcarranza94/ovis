@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { deviceKindFromUserAgent, inferDeviceKind } from "../../../../packages/protocol/access.ts";
 import type { DevicePairedEvent, PairedDevice } from "../../../../packages/protocol/protocol.ts";
 import { handleDeviceRequest } from "./device-requests.ts";
-import { DeviceGoneError, DeviceStore, newStreamKey, normalizeLabel, PairingRateLimitedError, PcInAccountError, sameBrowser, streamCookie, streamKeys } from "./devices.ts";
+import { DeviceGoneError, DeviceReadOnlyError, DeviceStore, newStreamKey, normalizeLabel, PairingRateLimitedError, PcInAccountError, sameBrowser, streamCookie, streamKeys } from "./devices.ts";
 import { readDeviceRegistry } from "./device-registry.ts";
 import { TestClock } from "../../../../packages/protocol/time.test-helpers.ts";
 import { privateStateFs, privateStateRefusal } from "../../platform/private-state.ts";
@@ -1205,6 +1205,63 @@ it("stop() cancels pending pairing and provisional link expiry timers without no
   expect(ended).toEqual([]);
 });
 
+// The account and relay tests replace these members on a store: whatever inside it needs one must ask the store.
+// settleMovedRows is replaced on the prototype instead, in device-registry-load.test.ts.
+describe("a member replaced on the store answers the store's own questions too", () => {
+  const made = (name: string, flagOn = false) => {
+    const root = mkdtempSync(join(dir, `replaced-${name}-`));
+    return new DeviceStore(root, null, null, flagOn ? { pc: PcAccountState.open(root) } : {});
+  };
+  const pairedPhone = async (store: DeviceStore) => {
+    const key = (await relayKeys()).publicKeySpki;
+    return { key, id: store.pairRelay(store.startPairing().code, "Phone", key)!.device.id };
+  };
+
+  it("account: a PC it names an account for makes no code for a PC in none", () => {
+    const store = made("account");
+    spyOn(store, "account").mockReturnValue("acct_1");
+    expect(() => store.pairingForNoAccount()).toThrow(PcInAccountError);
+  });
+
+  it("opensAll: a code ends on the store's clock by itself once it says so", () => {
+    const store = made("opens-all");
+    const clock = new TestClock();
+    store.useClock(clock);
+    spyOn(store, "opensAll").mockReturnValue(true);
+    store.startPairing();
+    clock.advance(10 * 60_000 + 1);
+    expect(store.pairingId()).toBeNull();
+  });
+
+  it("accountPolicyActive: a phone's code brings back a key revoked here only while it says no", async () => {
+    const store = made("policy", true);
+    const starter = await pairedPhone(store);
+    const revoked = await pairedPhone(store);
+    expect(store.revoke(revoked.id)).toBe(true);
+    const { code } = store.startPairing(Date.now(), { remote: true, startedBy: starter.id, memberRequired: false });
+    const policy = spyOn(store, "accountPolicyActive").mockReturnValue(true);
+    expect(store.pairRelay(code, "Phone", revoked.key)).toBeNull();
+    policy.mockRestore();
+    expect(store.pairRelay(code, "Phone", revoked.key)?.device.role).toBe("drive");
+  });
+
+  it("failsClosed: nobody pairs or signs in once it says so", () => {
+    const store = made("fails-closed");
+    const token = store.pair(store.startPairing().code, "Phone", "drive")!.token;
+    expect(store.match(token)?.label).toBe("Phone");
+    Object.defineProperty(store, "failsClosed", { configurable: true, get: () => true });
+    expect(store.match(token)).toBeNull();
+    expect(store.admits(undefined)).toBe(false);
+  });
+
+  it("sessionRow: a device it shows no row of holds no code", async () => {
+    const store = made("session-row", true);
+    const phone = await pairedPhone(store);
+    spyOn(store, "sessionRow").mockReturnValue(null);
+    expect(() => store.startPairing(Date.now(), { remote: false, startedBy: null, memberRequired: false, by: phone.id })).toThrow(DeviceReadOnlyError);
+  });
+});
+
 describe("paired device kind classification and storage", () => {
   it("classifies mobile, tablet, desktop and script user agents and falls back on labels", () => {
     expect(deviceKindFromUserAgent("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15")).toBe("phone");
@@ -1213,7 +1270,6 @@ describe("paired device kind classification and storage", () => {
     expect(deviceKindFromUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15", 0)).toBe("computer");
     expect(deviceKindFromUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/131.0")).toBe("computer");
     expect(deviceKindFromUserAgent("Mozilla/5.0 (X11; Linux x86_64) Firefox/132.0")).toBe("computer");
-    expect(deviceKindFromUserAgent("Mozilla/5.0 (Macintosh; Intel Mac OS X) Electron/33.0")).toBe("computer");
     expect(deviceKindFromUserAgent("OvisMac/1.0")).toBe("computer");
     expect(deviceKindFromUserAgent("Bun/1.4.4")).toBeUndefined();
     expect(deviceKindFromUserAgent(null)).toBeUndefined();

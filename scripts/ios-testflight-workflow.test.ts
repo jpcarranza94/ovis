@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
 import { backgroundProblems, parseWorkflow, root, runScript, scriptProblems } from "./shell-workflow-rules.ts";
 
 const WORKFLOW_PATH = join(root, ".github/workflows/ios-testflight.yml");
@@ -14,7 +15,8 @@ const upload = workflow.jobs["upload"]!;
 const submit = workflow.jobs["submit"]!;
 const STORE_TOOLS = { ref: "${{ github.sha }}", path: "store-tools", "persist-credentials": false, "sparse-checkout-cone-mode": false };
 type Inputs = Record<string, { type?: string; default?: unknown; required?: boolean }>;
-const triggers = workflow.on as { workflow_dispatch: { inputs: Inputs }; workflow_call: { inputs: Inputs } };
+type Secrets = Record<string, { required?: boolean }>;
+const triggers = workflow.on as { workflow_dispatch: { inputs: Inputs }; workflow_call: { inputs: Inputs; secrets: Secrets } };
 
 describe("ios-testflight.yml", () => {
   test("isolates release verification and package installation from signing credentials", () => {
@@ -42,6 +44,11 @@ describe("ios-testflight.yml", () => {
     expect(JSON.stringify(upload)).not.toContain("MAC_NOTARY");
     expect(upload.steps?.some((step) => /\bbun install\b/.test(step.run ?? ""))).toBe(false);
     expect(upload.steps?.some((step) => /check\.sh/.test(step.run ?? ""))).toBe(false);
+    const credentialCheck = upload.steps?.[0];
+    expect(credentialCheck?.name).toBe("Check iOS release credentials");
+    expect(Object.keys(credentialCheck?.env ?? {}).sort()).toEqual(["IOS_ASC_ISSUER_ID", "IOS_ASC_KEY_ID", "IOS_ASC_KEY_P8", "IOS_DIST_CERT_P12", "IOS_DIST_CERT_P12_PASSWORD"]);
+    expect(credentialCheck?.run).toContain('if [ -z "$IOS_ASC_KEY_P8" ] || [ -z "$IOS_ASC_KEY_ID" ] || [ -z "$IOS_ASC_ISSUER_ID" ]; then');
+    expect(credentialCheck?.run).toContain('if [ -z "$IOS_DIST_CERT_P12" ] || [ -z "$IOS_DIST_CERT_P12_PASSWORD" ]; then');
 
     // submit waits for the upload on a Linux runner in the same environment, and installs nothing
     expect(submit["runs-on"]).toBe("ubuntu-24.04");
@@ -66,6 +73,8 @@ describe("ios-testflight.yml", () => {
       expect(inputs["release_notes_ko"]?.default).toBe("버그 수정 및 안정성 개선.");
       expect(inputs["tag"]?.required).toBe(true);
     }
+    expect(Object.keys(triggers.workflow_call.secrets).sort()).toEqual(["IOS_ASC_ISSUER_ID", "IOS_ASC_KEY_ID", "IOS_ASC_KEY_P8", "IOS_DIST_CERT_P12", "IOS_DIST_CERT_P12_PASSWORD"]);
+    expect(Object.values(triggers.workflow_call.secrets).every((secret) => secret.required === false)).toBe(true);
   });
 
   test("runs one at a time for the app, and ships only the newest published release", async () => {
@@ -127,7 +136,6 @@ describe("ios-testflight.yml", () => {
     expect(prepCreds?.env?.["PROJECT_VERSION"]).toBe("${{ needs.prepare.outputs.version }}");
     expect(prepCreds?.env?.["SUBMIT"]).toBe("${{ inputs.submit_for_review }}");
     expect(prepCreds?.env?.["APP_BUILD"]).toBe("${{ inputs.build_number }}");
-    expect(prepCreds?.run).toContain('if [ -z "$IOS_DIST_CERT_P12" ] || [ -z "$IOS_DIST_CERT_P12_PASSWORD" ]; then');
     expect(prepCreds?.run).toContain("bun store-tools/scripts/app-store-connect.ts prepare");
     expect(JSON.stringify(workflow)).not.toContain("allowProvisioningUpdates");
     expect(JSON.stringify(workflow)).not.toContain("IOS_DEV_CERT");
@@ -159,6 +167,39 @@ describe("ios-testflight.yml", () => {
     expect(cleanup?.run).toContain('rm -f "$HOME/Library/MobileDevice/Provisioning Profiles/$name"');
     expect(cleanup?.run).toContain('security delete-keychain "$RUNNER_TEMP/ovis-ios-build.keychain-db"');
   });
+
+  test("both archive checks accept the pages that Carry the shell renames, including the 0.5.19 page", () => withTempDir("ios-shell-pages-", async (dir) => {
+    const manifest = prepare.steps!.find((step) => step.name === "Compute expected bundled-shell manifest")!.run!;
+    const checks = [
+      prepare.steps!.find((step) => step.name === "Unsigned archive verification (upload=false)")!,
+      upload.steps!.find((step) => step.name === "Archive iOS app and verify archived shell")!,
+    ].map((step) => /bun -e '[^']+'/.exec(step.run!)![0]);
+    const app = join(dir, "App.app"), bundled = join(dir, "bundled-shell");
+    const env = {
+      MOBILE_ROOT: dir, ARCHIVE_APP: app, EXPECTED_MANIFEST: join(dir, "expected-bundled-shell.json"),
+      CARRY: join(root, "apps/mobile/ios/carry-shell.sh"), RELEASE_TAG: "v0.6.0", SHELL_SHA256: "a".repeat(64), EXPECTED_SHA: "b".repeat(40),
+    };
+    mkdirSync(app);
+    mkdirSync(join(bundled, "shell/assets"), { recursive: true });
+    writeFileSync(join(bundled, "shell-provenance.json"), JSON.stringify({
+      source: "release", tag: env.RELEASE_TAG, sha256: env.SHELL_SHA256, revision: env.EXPECTED_SHA, dirty: false,
+    }));
+    writeFileSync(join(bundled, "shell-policy.json"), "{}");
+    writeFileSync(join(bundled, "shell/assets/next.html"), "asset");
+    // Start with the original two pages, then add the new screens and finally the older PC's page.
+    for (const page of ["index", "render", "next", "before"]) {
+      writeFileSync(join(bundled, "shell", page + ".html"), page);
+      if (page === "index") continue;
+      const packed = await runScript(manifest + '\nsh "$CARRY" bundled "$MOBILE_ROOT/bundled-shell" "$ARCHIVE_APP" build', dir, env);
+      expect(packed.code, packed.output).toBe(0);
+      for (const check of checks) {
+        const verified = await runScript(check, dir, env);
+        expect(verified.code, verified.output).toBe(0);
+      }
+    }
+    writeFileSync(join(app, "bundled-shell/shell/before.shellpage"), "changed");
+    for (const check of checks) expect((await runScript(check, dir, env)).code).not.toBe(0);
+  }));
 
   test("archive provenance verifier rejects invalid metadata and stray html even with matching manifests, and rejects tampered assets", async () => {
     const archiveStep = (upload.steps ?? []).find((step) => step.name === "Archive iOS app and verify archived shell");

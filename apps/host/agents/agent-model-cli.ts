@@ -17,15 +17,6 @@ function grokModels(output: string): AgentModelChoice[] {
   });
 }
 
-function commandCodeModels(output: string): AgentModelChoice[] {
-  const lines = modelRows(output, /^Available models[ \t]+·[ \t]+\d+ models?$/);
-  const footer = lines.findIndex((line) => line.trim().startsWith("Pass the full id,"));
-  return (footer === -1 ? lines : lines.slice(0, footer)).flatMap((line) => {
-    const id = line.trim().match(/^([a-z0-9][\w./:+-]*)[ \t]{2,}\S/i)?.[1];
-    return id === undefined ? [] : [{ id, label: id }];
-  });
-}
-
 function json(output: string): unknown {
   try {
     return JSON.parse(output);
@@ -45,15 +36,8 @@ function jsonChoices(rows: unknown, idKey: string, labelKey: string): AgentModel
   });
 }
 
-function devinModels(output: string): AgentModelChoice[] {
-  const families = record(json(output))?.["families"];
-  return Array.isArray(families)
-    ? families.flatMap((family) => jsonChoices(record(family)?.["models"], "model_uid", "label"))
-    : [];
-}
-
 /**
- * pi's `--list-models` table, which OmO and prime-agent print too: a model is `<provider>/<model>`, the form their
+ * pi's `--list-models` table, which OmO prints too: a model is `<provider>/<model>`, the form their
  * `--model` takes exactly (a bare name is matched fuzzily).
  */
 function providerTableModels(output: string): AgentModelChoice[] {
@@ -84,13 +68,9 @@ export interface CliModelList {
 
 export const cliModelLists = {
   "grok": { args: ["grok", "models"], parse: grokModels },
-  "cmd": { args: ["cmd", "--list-models"], parse: commandCodeModels },
-  "devin": { args: ["devin", "models", "list", "--format", "json"], parse: devinModels },
   "omp": { args: ["omp", "models", "--json", "--no-extensions"], parse: (output) => jsonChoices(record(json(output))?.["models"], "selector", "name") },
-  "letta": { args: ["letta", "model", "list"], parse: (output) => jsonChoices(json(output), "handle", "label") },
   "claude": { ...claudeModelRequest, parse: claudeLaunchModels },
   "agy": { args: ["agy", "models"], parse: agyModels },
   "pi": { args: ["pi", "--list-models"], parse: providerTableModels },
   "omo": { args: ["omo", "--list-models"], parse: providerTableModels },
-  "prime-agent": { args: ["prime-agent", "model", "list"], parse: providerTableModels },
 } satisfies Record<string, CliModelList>;

@@ -1,8 +1,8 @@
 /**
  * The rules that say which agent needs a look: the state a pane shows, one state for several panes,
  * the Agents list's groups and the orders inside them. Pure code, so the browser (apps/web/src/lib/status.ts,
- * apps/web/src/lib/agentRoster.ts, apps/web/src/lib/sidebarOrder.ts), the server (packages/hc/snapshot.ts) and a
- * terminal screen draw the same rows in the same order.
+ * apps/web/src/lib/agentRoster.ts, apps/web/src/lib/sidebarOrder.ts) and the server
+ * (packages/hc/snapshot.ts) draw the same rows in the same order.
  */
 import type { AgentStatus, HerdrPane, PaneInfo, SessionSnapshot } from "./protocol.ts";
 import { isAgentAtRest, knownStatus } from "./agent-status.ts";
@@ -138,13 +138,15 @@ export type AgentGroupSort = (typeof AGENT_GROUP_SORTS)[number];
 export interface AttentionRow { machine: { id: string }; entry: { pane: Pick<HerdrPane, "pane_id" | "parent_pane_id"> } }
 
 /** Settings → Group agents by state: the groups, in the order the list draws them */
-export const AGENT_GROUPS = ["blocked", "working", "done", "idle"] as const;
+export const AGENT_GROUPS = ["blocked", "working", "done", "unknown", "idle"] as const;
 export type AgentGroup = (typeof AGENT_GROUPS)[number];
 
-/** The group a row's shown state files it under: BG works, a failed turn needs the reader, a finish already read is ready, and a state nobody knows rests. */
+/** Only a confirmed rest belongs in Ready. An agent can be in front before it reports any state. */
 export function agentGroup(status: AgentStatus | undefined): AgentGroup {
   const known = knownStatus(status);
-  return known === "blocked" || known === "done" ? known : known === "failed" ? "blocked" : known === "working" || known === "waiting" ? "working" : "idle";
+  if (known === "failed") return "blocked";
+  if (known === "waiting") return "working";
+  return known;
 }
 
 export interface AgentGroupOptions<R extends AttentionRow> {

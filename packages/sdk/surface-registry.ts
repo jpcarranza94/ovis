@@ -1,11 +1,12 @@
 import { z } from "zod";
+import { MAX_REASON } from "../protocol/browser-control.ts";
 import { JOB_WAIT_MS } from "../protocol/machine-jobs.ts";
 import { EXEC_MAX_SECONDS } from "../protocol/machine-exec.ts";
-import { BACKGROUND_PERMISSIONS, TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_REPORT_MAX, TASK_WAIT_MS } from "../protocol/native-task.ts";
+import { TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_REPORT_MAX, TASK_WAIT_MS } from "../protocol/native-task.ts";
 import { SESSION_HISTORY_AGENTS } from "../protocol/session-history.ts";
 import { DEFAULT_MAX_FILE_READ_BYTES } from "./files.ts";
 
-export type SurfaceCategory = "machines" | "jobs" | "tasks" | "sessions" | "agents" | "terminals" | "workspaces" | "files" | "usage" | "browser";
+export type SurfaceCategory = "machines" | "jobs" | "tasks" | "sessions" | "terminals" | "workspaces" | "files" | "usage" | "browser";
 export type SurfaceAccess = "read" | "write";
 
 export interface JsonSchemaObject {
@@ -76,9 +77,6 @@ function toSurfaceJsonSchema(schema: z.ZodType): JsonSchemaObject {
 
 const NON_EMPTY = z.string().min(1);
 // z.record drops an own "__proto__" key. Validate the cleaned record without rebuilding it.
-const ANY_OBJECT = z.custom<Record<string, unknown>>(
-  (value) => value !== null && typeof value === "object" && !Array.isArray(value),
-).meta({ type: "object" });
 const ENV = z.custom<Record<string, string>>(
   (value) => value !== null && typeof value === "object" && !Array.isArray(value) &&
     Object.values(value).every((item) => typeof item === "string"),
@@ -87,7 +85,6 @@ const ENV = z.custom<Record<string, string>>(
 
 // Unlike z.int(), unbounded SDK fields accept all integral JSON numbers.
 const NON_NEGATIVE_INTEGER = z.number().min(0).refine(Number.isInteger).meta({ type: "integer" });
-const POSITIVE_INTEGER = z.number().min(1).refine(Number.isInteger).meta({ type: "integer" });
 
 const MACHINE_ID_PROP = {
   machineId: z.string().optional().meta({ description: "Target machine id (defaults to local)." }),
@@ -100,7 +97,7 @@ const JOB_READ = { category: "jobs", access: "read", readOnly: false } as const;
 const JOB_BY_ID_FIELDS = { ...MACHINE_ID_PROP, id: JOB_ID };
 const JOB_BY_ID = z.strictObject(JOB_BY_ID_FIELDS);
 
-const TASK_ID = NON_EMPTY.meta({ description: "Task ID from tasks.start, tasks.assign or tasks.background." });
+const TASK_ID = NON_EMPTY.meta({ description: "Task ID from tasks.start or tasks.assign." });
 const TASK_PANE = NON_EMPTY.meta({ description: "Your own pane ID on this PC." });
 const TASK_READ = { category: "tasks", access: "read", readOnly: false } as const;
 const TASK_WRITE = { category: "tasks", access: "write" } as const;
@@ -148,14 +145,6 @@ const AGENT_LAUNCH_SCHEMA = z.strictObject({
   name: z.string().optional(),
   args: z.array(z.string()).optional(),
 });
-
-const REASONING_LEVEL = z.enum(["off", "minimal", "low", "medium", "high", "xhigh", "max"]);
-
-const THREAD_SCOPE_FIELDS = {
-  ...MACHINE_ID_PROP,
-  threadId: z.string(),
-  all_scope: z.boolean().optional(),
-};
 
 const TERMINAL_PANE_FIELDS = {
   ...MACHINE_ID_PROP,
@@ -255,34 +244,18 @@ const SURFACE_SPECS = [
   {
     ...TASK_WRITE,
     name: "tasks.start",
-    description: "Open a new tab using native agent defaults and delegate once its conversation is verified. To keep an existing tab's permissions, use tasks.assign. Reuse the same key on a lost response. Follow the ID with tasks.wait.",
+    description: "Open a new tab in the mode the person saved for that agent and delegate once its conversation is verified. To keep an existing tab's permissions, use tasks.assign. Reuse the same key on a lost response. Then wait with the shell command `ovis sdk follow ID...`, or tasks.wait.",
     schema: z.strictObject({
       ...TASK_FIELDS,
       label: TASK_LABEL,
-    }),
-  },
-  {
-    ...TASK_WRITE,
-    name: "tasks.background",
-    description: "Start a tracked FAP task on this PC only when the person chooses background execution. Select an available harness, surface and approved permission preset. Keep the same key for retries and follow the ID with tasks.wait.",
-    schema: z.strictObject({
-      ...TASK_FIELDS,
-      label: TASK_LABEL,
-      agent: z.string().min(1).max(128).meta({ description: "Harness ID from agents.harnesses." }),
-      surface: z.string().min(1).max(128).meta({ description: "Exact surface ID offered by this harness." }),
-      permission: z.enum(BACKGROUND_PERMISSIONS),
-      model: z.string().min(1).max(256).optional(),
     }),
   },
   {
     ...TASK_WRITE,
     name: "tasks.assign",
-    description: "Reuse the person's chosen idle agent with its current permissions. For each new assignment verify the workspace, terminal and intended conversation using sessions.list. A first agy turn can change the binding. If unsure, stop. Use the verified row's paneId as to and copy its full target. Follow the ID with tasks.wait.",
+    description: "Reuse an idle agent the person chose, or your own worker, with its current permissions. For each new assignment verify the workspace, terminal and intended conversation using sessions.list. A first agy turn can change the binding. If unsure, stop. Use the verified row's paneId as to and copy its full target. Then wait with the shell command `ovis sdk follow ID...`, or tasks.wait.",
     schema: z.strictObject({
       ...TASK_FIELDS,
-      borrow: z.enum(["full-access"]).optional().meta({
-        description: "Only with explicit user approval. Ask the local FAP host to borrow this conversation for one task while keeping its native permissions.",
-      }),
       to: NON_EMPTY.meta({ description: "The selected worker pane ID." }),
       target: DELEGATE_TARGET,
     }),
@@ -290,7 +263,7 @@ const SURFACE_SPECS = [
   {
     ...TASK_READ,
     name: "tasks.list",
-    description: "List recent native and background tasks and their worker reports on this PC, newest first.",
+    description: "List recent native tasks and their worker reports on this PC, newest first.",
     schema: z.strictObject({}),
   },
   {
@@ -302,7 +275,7 @@ const SURFACE_SPECS = [
   {
     ...TASK_READ,
     name: "tasks.wait",
-    description: "Wait for a worker report, a request for help or an end state. Returns current state on timeout.",
+    description: "Wait up to a minute for a worker report, a request for help or an end state. Returns current state on timeout. In a shell, `ovis sdk follow ID...` waits for several tasks without a limit.",
     schema: z.strictObject({
       id: TASK_ID,
       waitMs: z.int().min(0).max(TASK_WAIT_MS).optional(),
@@ -312,18 +285,6 @@ const SURFACE_SPECS = [
     ...TASK_WRITE,
     name: "tasks.cancel",
     description: "Stop a pending native handoff or release a task already delivered. Leaves the worker and its tab running.",
-    schema: TASK_CANCEL,
-  },
-  {
-    ...TASK_WRITE,
-    name: "tasks.interrupt",
-    description: "Interrupt the recorded turn of a background task you started. Leaves the FAP thread open. Check the returned state before taking over.",
-    schema: TASK_CANCEL,
-  },
-  {
-    ...TASK_WRITE,
-    name: "tasks.release",
-    description: "Only after the owner confirms abandonment, release an unknown FAP task from local tracking. The worker may still run. The retry key expires after 24 hours.",
     schema: TASK_CANCEL,
   },
   {
@@ -456,7 +417,7 @@ const SURFACE_SPECS = [
     name: "sessions.set_model",
     category: "sessions",
     access: "write",
-    description: "Select a model offered by sessions.model.",
+    description: "Select a model offered by sessions.model. Claude Code and Antigravity also save it as the default for new sessions; to avoid that, pass --model in the agent args at launch. outcome_unknown: the change went out unconfirmed, so read sessions.model before trying again.",
     schema: z.strictObject({
       ...SESSION_PANE_FIELDS,
       binding: MODEL_BINDING,
@@ -467,7 +428,7 @@ const SURFACE_SPECS = [
     name: "sessions.set_reasoning",
     category: "sessions",
     access: "write",
-    description: "Select a reasoning effort offered by sessions.model.",
+    description: "Select a reasoning effort offered by sessions.model. Claude Code and Antigravity can also save it as the default for new sessions. outcome_unknown: read sessions.model before trying again.",
     schema: z.strictObject({
       ...SESSION_PANE_FIELDS,
       binding: MODEL_BINDING,
@@ -543,260 +504,6 @@ const SURFACE_SPECS = [
       ...SESSION_HISTORY_FIELDS,
       sessionId: NON_EMPTY.meta({ description: "The session id from sessions.history." }),
       storeKey: NON_EMPTY.optional().meta({ description: "The store_key from the listed session's resume.source." }),
-    }),
-  },
-
-  // agents.*
-  {
-    name: "agents.harnesses",
-    category: "agents",
-    access: "read",
-    readOnly: true,
-    description: "List available FAP agent harnesses.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      account: z.boolean().optional().meta({ description: "Include each harness's sign-in state." }),
-      harness: z.string().optional().meta({ description: "Optional harness id filter." }),
-      refresh: z.boolean().optional().meta({ description: "Re-query the harness past cached results." }),
-    }),
-  },
-  {
-    name: "agents.models",
-    category: "agents",
-    access: "read",
-    readOnly: false,
-    description: "List available models for a FAP agent harness.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      harness: z.string().meta({ description: "Harness id (as listed by agents.harnesses)." }),
-      refresh: z.boolean().optional().meta({ description: "Re-query the harness past cached results." }),
-    }),
-  },
-  {
-    name: "agents.list",
-    category: "agents",
-    access: "read",
-    readOnly: true,
-    description: "List FAP agent threads.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      all_scope: z.boolean().optional().meta({ description: "Reach every workspace's threads." }),
-      state: z.array(z.enum(["running", "idle", "archived"])).optional().meta({
-        description: "Filter by thread states (default: running and idle).",
-      }),
-    }),
-  },
-  {
-    name: "agents.create",
-    category: "agents",
-    access: "write",
-    description: "Create a new FAP agent thread.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      harness: z.string().optional(),
-      prompt: z.string().optional(),
-      content: z.array(ANY_OBJECT).optional(),
-      name: z.string().optional(),
-      alias: z.string().optional(),
-      cwd: z.string().optional(),
-      model: z.string().optional(),
-      idempotency_key: z.string().optional(),
-      fork_from: z.string().optional(),
-      surface: z.string().optional(),
-      reasoning: REASONING_LEVEL.optional(),
-      permission_preset: z.enum(["full-access", "auto", "accept-edits", "read-only"]).optional(),
-      skills: z.array(z.string()).optional(),
-      add_dirs: z.array(z.string()).optional(),
-      extra_args: z.array(z.string()).optional(),
-      handover: z.union([z.enum(["all", "none"]), ANY_OBJECT]).optional(),
-      memory: z.union([z.enum(["auto"]), ANY_OBJECT]).optional(),
-      parent: z.union([z.enum(["auto", "none"]), ANY_OBJECT]).optional(),
-      origin: ANY_OBJECT.optional(),
-      json_schema: ANY_OBJECT.optional(),
-      writes: z.array(z.string()).optional(),
-      checks: z.array(ANY_OBJECT).optional(),
-      requests: z.union([z.enum(["preset", "wait"]), ANY_OBJECT]).optional(),
-      config: ANY_OBJECT.optional(),
-      session: z.string().optional(),
-      client: ANY_OBJECT.optional(),
-      mcp_servers: z.array(ANY_OBJECT).optional(),
-      system_prompt: z.union([z.string(), ANY_OBJECT]).optional(),
-      sender: z.string().optional(),
-    }),
-  },
-  {
-    name: "agents.read",
-    category: "agents",
-    access: "read",
-    readOnly: true,
-    description: "Read a FAP agent thread's state and history.",
-    schema: z.strictObject({
-      ...THREAD_SCOPE_FIELDS,
-      cursor: z.string().optional(),
-      max_bytes: POSITIVE_INTEGER.optional(),
-      wait_ms: POSITIVE_INTEGER.optional(),
-      limit: z.int().min(1).max(200).optional(),
-      view: z.enum(["messages", "full"]).optional(),
-    }),
-  },
-  {
-    name: "agents.send",
-    category: "agents",
-    access: "write",
-    description: "Send a prompt or content blocks to a FAP agent thread.",
-    schema: z.strictObject({
-      ...THREAD_SCOPE_FIELDS,
-      message: z.string().optional(),
-      content: z.array(ANY_OBJECT).optional(),
-      delivery: z.enum(["auto", "steer", "follow_up"]).optional(),
-      expected_turn_id: z.string().optional(),
-      summary: z.string().optional(),
-      sender: z.string().optional(),
-      idempotency_key: z.string().optional(),
-      mcp_values: z.array(ANY_OBJECT).optional(),
-    }),
-  },
-  {
-    name: "agents.interrupt",
-    category: "agents",
-    access: "write",
-    description: "Interrupt the active turn on a FAP agent thread.",
-    schema: z.strictObject({
-      ...THREAD_SCOPE_FIELDS,
-      turn_id: z.string().optional(),
-    }),
-  },
-  {
-    name: "agents.retract",
-    category: "agents",
-    access: "write",
-    description: "Withdraw a queued turn on a FAP agent thread before it starts.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      threadId: z.string(),
-      turn_id: z.string(),
-      all_scope: z.boolean().optional(),
-      idempotency_key: z.string().optional(),
-    }),
-  },
-  {
-    name: "agents.set_model",
-    category: "agents",
-    access: "write",
-    description: "Set the model (and optional provider) for a FAP agent thread.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      threadId: z.string(),
-      model: z.string(),
-      provider: z.string().optional(),
-      all_scope: z.boolean().optional(),
-      idempotency_key: z.string().optional(),
-    }),
-  },
-  {
-    name: "agents.set_reasoning",
-    category: "agents",
-    access: "write",
-    description: "Set the reasoning effort level for a FAP agent thread.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      threadId: z.string(),
-      level: REASONING_LEVEL,
-      scope: z.enum(["session", "turn"]).optional(),
-      all_scope: z.boolean().optional(),
-      idempotency_key: z.string().optional(),
-    }),
-  },
-  {
-    name: "agents.config_get",
-    category: "agents",
-    access: "read",
-    readOnly: false,
-    description: "Get configuration options for a FAP agent thread.",
-    schema: z.strictObject(THREAD_SCOPE_FIELDS),
-  },
-  {
-    name: "agents.config_set",
-    category: "agents",
-    access: "write",
-    description: "Set or release (value: null) a configuration option for a FAP agent thread.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      threadId: z.string(),
-      config_id: z.string(),
-      value: z.union([z.string(), z.boolean(), z.null()]).meta({
-        description: "A select option value id, boolean, or null to release a held value.",
-      }),
-      all_scope: z.boolean().optional(),
-    }),
-  },
-  {
-    name: "agents.rename",
-    category: "agents",
-    access: "write",
-    description: "Rename or set an alias on a FAP agent thread.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      threadId: z.string(),
-      name: z.string().optional(),
-      alias: z.string().optional(),
-      all_scope: z.boolean().optional(),
-      idempotency_key: z.string().optional(),
-    }),
-  },
-  {
-    name: "agents.close",
-    category: "agents",
-    access: "write",
-    description: "Close a FAP agent thread.",
-    schema: z.strictObject({
-      ...THREAD_SCOPE_FIELDS,
-      force: z.boolean().optional(),
-      graceful: z.boolean().optional(),
-      wait_ms: POSITIVE_INTEGER.optional(),
-    }),
-  },
-  {
-    name: "agents.answer_request",
-    category: "agents",
-    access: "write",
-    description: "Answer a pending approval or question request on a FAP agent thread.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      threadId: z.string(),
-      requestId: z.string(),
-      option_id: z.string().optional(),
-      answer: z.unknown().optional(),
-      comment: z.string().optional(),
-      digest: z.string().optional(),
-      all_scope: z.boolean().optional(),
-    }),
-  },
-  {
-    name: "agents.cancel_entity",
-    category: "agents",
-    access: "write",
-    description: "Cancel a running entity (tool_call, terminal, or subagent) on a FAP agent thread.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      threadId: z.string(),
-      entityId: z.string(),
-      entity: z.enum(["tool_call", "terminal", "subagent"]),
-      all_scope: z.boolean().optional(),
-    }),
-  },
-  {
-    name: "agents.sessions",
-    category: "agents",
-    access: "read",
-    readOnly: false,
-    description: "List recorded sessions for a FAP agent harness.",
-    schema: z.strictObject({
-      ...MACHINE_ID_PROP,
-      harness: z.string(),
-      cwd: z.string().optional(),
-      cursor: z.string().optional(),
-      surface: z.string().optional(),
     }),
   },
 
@@ -1084,7 +791,7 @@ const SURFACE_SPECS = [
     name: "browser.open",
     category: "browser",
     access: "write",
-    description: "Open any web page (http or https) as a browser panel standing beside a pane: beside paneId (place beside, the default), beside a new pane split off it (split), in a new tab of its workspace (tab), or beside { paneId } or the focused pane of { tabId }. Returns the panel, its tabId and paneId.",
+    description: "Open any web page (http or https) as a browser panel standing beside a pane: beside paneId (place beside, the default), beside a new pane split off it (split), in a new tab of its workspace (tab), or beside { paneId } or the focused pane of { tabId }. Returns the panel, its tabId and paneId. browser.control then says in which browser you drive it: Ovis's own, or the person's own Chrome where they asked for that.",
     schema: z.strictObject({
       ...MACHINE_ID_PROP,
       paneId: NON_EMPTY,
@@ -1100,7 +807,7 @@ const SURFACE_SPECS = [
     name: "browser.close",
     category: "browser",
     access: "write",
-    description: "Let go of a browser panel for one tab, or close it for every tab.",
+    description: "Close a browser panel and its page (or let go of it for one tab). Refused while the person holds its page (browser_control_paused).",
     schema: z.strictObject({
       panelId: PANEL_ID,
       tabId: NON_EMPTY.optional(),
@@ -1110,11 +817,12 @@ const SURFACE_SPECS = [
     name: "browser.control",
     category: "browser",
     access: "write",
-    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in the agent browser's own profile (sign-ins kept) or, with fresh, an empty one gone with the control. Returns the control, its key and cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header.",
+    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in Ovis's own browser, whose profile keeps its sign-ins (with fresh, an empty one gone with the page) and has none of the person's. With own: in the person's own Chrome, signed in as they are, only where they ask for that ('in my Chrome'). Ovis asks them once for each conversation, or once for each turn where it cannot tell those apart, so that a later call on the page may wait too: browser_own_asked means that they have not answered yet, so make the same call again, and browser_own_refused is their no. Where you do not get it, say so: never go on in Ovis's own browser in its place unless they tell you to. It opens a new page at the panel's address, or goes on in the one that the person left to you or that you left with browser.end in this conversation. Returns the control, its key, cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header (none with own), and handOver: what stays the person's to do on this PC.",
     schema: z.strictObject({
       panelId: PANEL_ID,
       paneId: NON_EMPTY,
       fresh: z.boolean().optional(),
+      own: z.boolean().optional().meta({ description: "In the person's own Chrome, with what they are signed in to there. Not with fresh." }),
     }),
   },
   {
@@ -1122,8 +830,12 @@ const SURFACE_SPECS = [
     category: "browser",
     access: "read",
     readOnly: true,
-    description: "Read a browser panel's control: who holds the page (agent or person), its address and title, and the last action. No image: use browser.screenshot.",
-    schema: z.strictObject({ panelId: PANEL_ID }),
+    description: "Read a browser panel's control: who holds the page (agent or person), its address and title (empty while the person holds it), and the last action. Of a page in the person's own Chrome it says who holds it, and the rest only with the controlKey while their yes holds. No image: use browser.screenshot. With after, it answers once that has changed, or within half a minute. In a shell, `ovis sdk follow PANEL_ID` waits for the page without a limit.",
+    schema: z.strictObject({
+      panelId: PANEL_ID,
+      controlKey: CONTROL_KEY.optional(),
+      after: z.int().min(0).optional().meta({ description: "The seq of an earlier answer. While the person holds the page, only that they no longer do is a change." }),
+    }),
   },
   {
     name: "browser.navigate",
@@ -1149,7 +861,7 @@ const SURFACE_SPECS = [
     name: "browser.click",
     category: "browser",
     access: "write",
-    description: "Click an element of the controlled page by selector, or a point { x, y } of its 1280x800 view.",
+    description: "Click an element of the controlled page by selector, or a point { x, y } of it as the latest browser.screenshot shows it. Where the answer has file, the page asks for one: only the person can give it, after browser.hand_over.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       selector: NON_EMPTY.optional(),
@@ -1198,10 +910,39 @@ const SURFACE_SPECS = [
     schema: BROWSER_DRIVER_SCHEMA,
   },
   {
+    name: "browser.close_window",
+    category: "browser",
+    access: "write",
+    description: "Close the window that the controlled page opened, as for a sign-in. While one is open, the newest stands in front of the page: every call reads and drives that one, and says window: true.",
+    schema: BROWSER_DRIVER_SCHEMA,
+  },
+  {
+    name: "browser.answer_dialog",
+    category: "browser",
+    access: "write",
+    description: "Answer the dialog that the controlled page has open (alert, confirm, prompt, or `leave`: whether the page may be left), by the dialog.id that the last answer or browser.state says. Until then the page stands still, and any call answers browser_dialog_open but browser.state, browser.close_window, browser.hand_over and browser.end. OK to what pays, sends an application, posts or deletes is a last press as any other: browser.hand_over leaves the dialog to the person.",
+    schema: z.strictObject({
+      ...BROWSER_DRIVER_FIELDS,
+      dialog: NON_EMPTY.meta({ description: "The dialog's id. Another one may be open by then: that is not answered by this." }),
+      accept: z.boolean().meta({ description: "true is OK, or that the page may be left. false is Cancel, or that it stays." }),
+      text: z.string().optional().meta({ description: "What a prompt is answered with. Without it, what its field has already." }),
+    }),
+  },
+  {
+    name: "browser.hand_over",
+    category: "browser",
+    access: "write",
+    description: "Give the controlled page to the person for what is theirs to do: a sign-in, a code, a password, a file that the page asks for, the last press that pays, sends an application, posts or deletes. They are told on their devices. You can neither act on the page nor read it until they give it back: then wait with the shell command `ovis sdk follow PANEL_ID`, or browser.state with after.",
+    schema: z.strictObject({
+      ...BROWSER_DRIVER_FIELDS,
+      reason: NON_EMPTY.max(MAX_REASON).meta({ description: "What the person is to do, in their language: one line of plain text, without an address. Their alerts show it." }),
+    }),
+  },
+  {
     name: "browser.end",
     category: "browser",
     access: "write",
-    description: "End the control of the page. The panel stays open.",
+    description: "Give up control of the page, which stays open in its panel for the person. Your next browser.control of it in this conversation goes on there as you left it; with fresh, then or now, for any other agent, and where Ovis cannot tell the conversation, it opens a new page. browser.close closes the page and its panel.",
     schema: BROWSER_DRIVER_SCHEMA,
   },
 ] as const satisfies readonly SurfaceEntrySpec[];

@@ -41,59 +41,46 @@ import { DEFAULT_PORT } from "../../packages/protocol/protocol.ts";
 // install was cut off, so a server that runs from it can be stopped.
 import { canServe, commandServer, FALLBACK_PORTS, freePort, savedPort, settledPort } from "./plugin-port.ts";
 import { activePluginScript, releaseCheckout } from "./plugin-runtime.ts";
-import { dispatchBareCommand, isBareTui, runTui } from "./plugin-tui.ts";
-import { parseCommand, shortAccount, unknownCommand, type CliContext } from "./plugin-cli.ts";
-import { desktopCommandRecord, ENV_FILES, fileSettings, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, pluginConfigDir, readEnvFile, readPluginSettings, renameLegacySettings } from "./plugin-settings.ts";
+import { parseCommand, shortAccount, unknownCommand } from "./plugin-cli.ts";
+import { ENV_FILES, fileSettings, LEGACY_PLUGIN_ID, ownDir, PLUGIN_ID, pluginConfigDir, readEnvFile, readPluginSettings, renameLegacySettings } from "./plugin-settings.ts";
 import { adoptLegacyEnv, logRenamed } from "../host/platform/legacy-env.ts";
 import { accountServiceOrigin, DEFAULT_ACCOUNT_SERVICE } from "../host/routes/static.ts";
 import { herdrStateDir } from "./plugin-state.ts";
 import { followSavedPort, GIVEN_STATE_DIR_VARIABLE, LOG_FILE, movePort, origin, OWNER_FILE, PID_FILE, pidIn, port, runningStateDir, settleContext, settleRequestedStateDir, settleStateDir, STATE_DIR, warnShadowed } from "./plugin-context.ts";
 import { forgetServer, liveProcess, provedServer, recordedPid, recordedServer, takeTurn, writeRecord } from "./plugin-record.ts";
-import { type AppHealth, appHealth, bridgeHealth, health, healthError, profileRecord, serverFetch, type ShownDevice, stateDirWayOut } from "./plugin-server.ts";
+import { type AppHealth, appHealth, bridgeHealth, health, healthError, noNetwork, profileRecord, serverFetch, type ShownDevice, stateDirWayOut } from "./plugin-server.ts";
+import { NO_NETWORK, NO_NETWORK_HINT } from "../../packages/sdk/no-network.ts";
 import { stop, stopDependencies, stopSpawned } from "./plugin-stop.ts";
 import { pair, phone } from "./plugin-pair.ts";
 import { handOn, linkCommand, pairRelayCommand, phoneSetup, skillCommand } from "./plugin-commands.ts";
+import { exitAfterOutput, watchOutputStreams } from "./cli-output.ts";
+import type { McpCommandDeps } from "./mcp-server.ts";
 
 // a setting the shell still holds under its name from before the rename: this run reads it under its name now, and nothing it
-// starts (`ovis tui`'s terminals, the server) is handed the old one; renameLegacySettings below writes it to the settings files
+// starts (the server) is handed the old one; renameLegacySettings below writes it to the settings files
 const startedWith = { ...process.env };
 adoptLegacyEnv(process.env);
-// `ovis tui` comes first: the screen needs nothing of this install's state, so it starts before the work below reads the
-// state dirs or copies an old install's settings (adoptLegacyConfig).
 const words = process.argv.slice(2);
-const cliContext: CliContext = { tui: platform() !== "win32" };
-const early = parseCommand(words, cliContext);
-if (early.kind === "help" && (words[0] === "tui" || words[1] === "tui" || words[0] === "sdk" || words[1] === "sdk" || words[0] === "mcp" || words[1] === "mcp")) {
+const early = parseCommand(words);
+watchOutputStreams();
+async function runMcpCli(args: readonly string[], deps: McpCommandDeps = {}): Promise<never> {
+  let signalled = false;
+  const { runMcpCommand } = await import("./mcp-server.ts");
+  const code = await runMcpCommand(args, { ...deps, onSignal: () => { signalled = true; } });
+  if (signalled) process.exit(code);
+  return await exitAfterOutput(code);
+}
+if (early.kind === "help" && (words[0] === "sdk" || words[1] === "sdk" || words[0] === "mcp" || words[1] === "mcp")) {
   process.stdout.write(early.text);
-  process.exit(0);
+  await exitAfterOutput(0);
 }
-if (early.kind === "run" && early.command === "tui") process.exit(await runTui(early.args));
 if (early.kind === "run" && (early.command === "sdk" || early.command === "mcp")) {
-  // the Ovis this command belongs to, as `ovis status` finds it (in a desktop app's terminal, that app), unless OVIS_URL or --url names another
+  // the Ovis this command belongs to, as `ovis status` finds it, unless OVIS_URL or --url names another
   // the settings read over the environment as started, as `ovis status` reads them: a file's old name gives way only to a new name set before this run adopted the shell's old ones
-  const ownHost = () => commandServer(process.env, () => readPluginSettings(startedWith, homedir()), homedir());
-  process.exit(early.command === "sdk"
+  const ownHost = async () => commandServer(process.env, () => readPluginSettings(startedWith, homedir()), homedir());
+  await exitAfterOutput(early.command === "sdk"
     ? await (await import("./sdk-cmd.ts")).runSdkCommand(early.args, { ownHost })
-    : await (await import("./mcp-server.ts")).runMcpCommand(early.args, { ownHost }));
-}
-if (import.meta.main) await dispatchBareCommand(words);
-
-let desktopPort: number | null = null;
-// help and the version are answered here without a server, so they work with the app closed
-if (process.env["OVIS_DESKTOP_COMMAND"] === "1" && early.kind !== "help" && early.kind !== "version") {
-  // The app owns its server; these commands only explain how to start or stop it.
-  if (early.kind === "run" && (early.command === "start" || early.command === "stop")) {
-    process.stderr.write(early.command === "start" ? "The Ovis app starts its own server: open the app.\n" : "The Ovis app stops its own server: quit the app from its menu or tray.\n");
-    process.exit(1);
-  }
-  const record = desktopCommandRecord(process.env);
-  const { desktopCommandListener } = await import("../../packages/protocol/desktop-command-listener.ts");
-  const listener = record ? await desktopCommandListener(record) : null;
-  if (!record || listener === null || String(listener.port) !== process.env["PORT"]) {
-    process.stderr.write("ovis: open the Ovis app first, then run this again\n");
-    process.exit(1);
-  }
-  desktopPort = listener.port;
+    : await runMcpCli(early.args, { ownHost }));
 }
 
 const CONFIG_DIR = pluginConfigDir(process.env, homedir());
@@ -141,12 +128,6 @@ const fileVars = CONFIG_FILES.map(readEnvFile);
 const shadowed = fileVars.length === 2 ? Object.keys(fileVars[0]!).filter((key) => key in fileVars[1]! && fileVars[0]![key] !== fileVars[1]![key]) : [];
 // under the names now, as renameLegacySettings wrote them, or would have where a file could not be written
 const env: Record<string, string | undefined> = Object.assign({}, process.env, fileSettings(fileVars, startedWith));
-// the desktop app's word to its own server about which core is its own (app-session.ts): a server this starts is not that one
-delete env["OVIS_APP_SESSION_FILE"];
-if (desktopPort !== null) {
-  env["PORT"] = String(desktopPort);
-  env["HOST"] = "127.0.0.1";
-}
 const givenStateDir = process.env[GIVEN_STATE_DIR_VARIABLE] ?? process.env["OVIS_STATE_DIR"] ?? "";
 // resolved where the command was run: a handed-on release runs in the plugin's root. And told this process alone: a server
 // or command it starts reads its own
@@ -165,7 +146,7 @@ const machineProfile = fleetPreview(env) && env["OVIS_PROFILE"] === "machine";
 
 
 settleContext({
-  early, desktopPort, CONFIG_DIR, ROOT, LIFECYCLE_LOCK, CONFIG_FILES, fileVars, shadowed, env,
+  early, CONFIG_DIR, ROOT, LIFECYCLE_LOCK, CONFIG_FILES, fileVars, shadowed, env,
   GIVEN_STATE_DIR, configuredSocketValue, configuredSocket, PATH_KEY, APP_STATE_DIR, PORT_FILE, portSet, port: settledPort(env, PORT_FILE), host,
   ipv6Loopback, machineProfile, pluginFile: import.meta.filename,
 });
@@ -742,14 +723,15 @@ async function statusJson(): Promise<number> {
   const phase = answer?.relay ?? null;
   process.stdout.write(`${JSON.stringify({
     version: runningVersion() ?? builtVersion,
-    running: answer !== null,
+    // null: not known, as this shell may not ask
+    running: noNetwork() ? null : answer !== null,
     server_id: serverId,
     relay: phase === null ? null : { on: phase !== "off", connected: phase === "online", phase },
     account: account?.account ?? null,
     account_known: account !== null,
     waiting_for_add: account?.waiting ?? null,
     // the PC cannot read its own account state, and lets only itself in: what it cannot read
-    problem: told !== null && "problem" in told ? told.problem : null,
+    problem: noNetwork() ? `Not asked: ${NO_NETWORK}. ${NO_NETWORK_HINT}` : told !== null && "problem" in told ? told.problem : null,
   })}\n`);
   return 0;
 }
@@ -759,7 +741,9 @@ async function status(args: readonly string[] = []): Promise<number> {
   if (args.includes("--json")) return await statusJson();
   const pid = recordedPid();
   const answer = await appHealth();
-  process.stdout.write(`${answer !== null ? "running" : "down"} ${origin}${pid === null ? "" : ` (pid ${pid})`}\n`);
+  const unasked = noNetwork();
+  process.stdout.write(`${answer !== null ? "running" : unasked ? "unknown" : "down"} ${origin}${pid === null ? "" : ` (pid ${pid})`}${unasked ? `: ${NO_NETWORK}` : ""}\n`);
+  if (unasked) process.stderr.write(`${NO_NETWORK_HINT}\n`);
   // on stderr: install.sh reads status's stdout lines, and a folder's name could begin with "running"
   if (answer === null) process.stderr.write(stateDirWayOut());
   if (typeof answer?.engineDown === "string") process.stdout.write(`engine: down${answer.engineDown === "" ? "" : ` (${answer.engineDown})`}\n`);
@@ -868,55 +852,54 @@ async function withLogoutIo(run: (io: Pick<import("./plugin-logout.ts").LogoutIo
   } finally { lines?.close(); }
 }
 
-/** Plain `ovis`: the terminal screen where a person sits at a terminal and a core runs (runBareTui, above). A script, a
- * pipe or no core gets `status`, as every release gave it. */
-
-// install.sh's launcher greps this file for COMMAND_ALIASES (apps/cli/plugin-runtime.ts), "link" and "tui" to tell a
+// install.sh's launcher greps this file for COMMAND_ALIASES (apps/cli/plugin-runtime.ts), "link" to tell a
 // checkout that knows a command from one that predates it: keep each of them named here
 export async function runPlugin(): Promise<void> {
   const words = process.argv.slice(2);
   // internal (apps/host/supervisor.ts), so it is no command of the CLI's
-  if (words[0] === "launcher-handover") process.exit(await launcherHandover(words.slice(1)));
-  if (isBareTui(words)) process.exit(await status());
+  if (words[0] === "launcher-handover") await exitAfterOutput(await launcherHandover(words.slice(1)));
+  // asked by the Ovis of another PC (packages/api/files-there.ts), and no command that somebody types either
+  if (words[0] === "read-file") await exitAfterOutput(await (await import("./plugin-read-file.ts")).readFileCommand(words.slice(1)));
+  if (words[0] === undefined) await exitAfterOutput(await status());
   const parsed = early;
   if (parsed.kind === "help") {
     process.stdout.write(parsed.text);
-    process.exit(0);
+    await exitAfterOutput(0);
   }
   if (parsed.kind === "version") {
     process.stdout.write(`${runningVersion() ?? builtVersion}\n`);
-    process.exit(0);
+    await exitAfterOutput(0);
   }
   if (parsed.kind === "bad") {
     process.stderr.write(parsed.text);
-    process.exit(2);
+    await exitAfterOutput(2);
   }
   if (parsed.kind === "unknown") {
     const active = activePluginScript(ROOT, port, APP_STATE_DIR);
-    if (active !== join(resolve(ROOT), "scripts", "plugin.ts") && resolve(active) !== resolve(import.meta.filename)) process.exit(await handOn(active, words));
+    if (active !== join(resolve(ROOT), "scripts", "plugin.ts") && resolve(active) !== resolve(import.meta.filename)) await exitAfterOutput(await handOn(active, words));
     process.stderr.write(unknownCommand(parsed.word));
-    process.exit(2);
+    await exitAfterOutput(2);
   }
+  if (parsed.kind !== "run") process.exit(2);
   const { command, args } = parsed;
   // run from the release Settings → Updates installed: its checkout starts and stops it, as herdr's Start does, so the
   // server runs and updates that checkout rather than taking the release's folder for it
   const checkout = command === "start" || command === "stop" ? releaseCheckout(ROOT, port, APP_STATE_DIR) : null;
   // a HERDR_PLUGIN_ROOT naming the release would make the checkout's run take the release for its root again
-  if (checkout !== null) process.exit(await handOn(join(checkout, "scripts", "plugin.ts"), words, process.env["HERDR_PLUGIN_ROOT"] === undefined ? {} : { HERDR_PLUGIN_ROOT: checkout }));
+  if (checkout !== null) await exitAfterOutput(await handOn(join(checkout, "scripts", "plugin.ts"), words, process.env["HERDR_PLUGIN_ROOT"] === undefined ? {} : { HERDR_PLUGIN_ROOT: checkout }));
   switch (command) {
-    case "start": process.exit(await start());
-    case "stop": process.exit(await stop(stopDependencies, { ifDown: args.includes("--if-down") }));
-    case "status": process.exit(await status(args));
-    case "audit": process.exit(await audit(args));
-    case "pair": process.exit(args.includes("--relay") ? await pairRelayCommand() : await pair(args));
-    case "link": process.exit(await linkCommand(args));
-    case "logout": process.exit(await logout());
-    case "phone": process.exit(await phone());
-    case "phone-setup": process.exit(await phoneSetup());
-    case "tui": process.exit(await runTui(args));
-    case "sdk": process.exit(await (await import("./sdk-cmd.ts")).runSdkCommand(args));
-    case "mcp": process.exit(await (await import("./mcp-server.ts")).runMcpCommand(args));
-    case "skill": process.exit(await skillCommand(args));
+    case "start": return await exitAfterOutput(await start());
+    case "stop": return await exitAfterOutput(await stop(stopDependencies, { ifDown: args.includes("--if-down") }));
+    case "status": return await exitAfterOutput(await status(args));
+    case "audit": return await exitAfterOutput(await audit(args));
+    case "pair": return await exitAfterOutput(args.includes("--relay") ? await pairRelayCommand() : await pair(args));
+    case "link": return await exitAfterOutput(await linkCommand(args));
+    case "logout": return await exitAfterOutput(await logout());
+    case "phone": return await exitAfterOutput(await phone());
+    case "phone-setup": return await exitAfterOutput(await phoneSetup());
+    case "sdk": return await exitAfterOutput(await (await import("./sdk-cmd.ts")).runSdkCommand(args));
+    case "mcp": return await runMcpCli(args);
+    case "skill": return await exitAfterOutput(await skillCommand(args));
   }
 }
 

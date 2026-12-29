@@ -4,6 +4,8 @@ dist/
 .tsbuild/
 # the hosted shell, `bun run build:shell` (scripts/shell-build.ts)
 dist-shell/
+# Ovis's own extension for Chrome (scripts/build-extension.ts)
+dist-extension/
 *.log
 .env
 evidence/
@@ -14,8 +16,6 @@ evidence/
 # a check run's herdr config and state, when CHECK_DIR keeps it in the checkout (scripts/check.ts)
 .ci/
 .ci-cache/
-
-remote-bundles/
 
 # the release's Rust PTY host, installed by scripts/pty-sidecar.ts
 /bin/

@@ -1,14 +1,17 @@
 import { describe, expect, it } from "bun:test";
 import { withTempDir } from "../packages/protocol/fs-test-helpers.ts";
+import { loopbackHost as webLoopbackHost, parseAddress as webParseAddress, publicHttp as webPublicHttp, signInCode as webSignInCode, WEB_ADDRESS_RULES } from "../packages/protocol/pc-address.ts";
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { packShell, SHELL_ASSETS } from "../apps/mobile/scripts/bundled-shell.ts";
 import { appHome, appOrigin, writeNativeOrigin } from "../apps/mobile/scripts/hosted-origin.ts";
+import { writePages } from "../apps/mobile/scripts/pages.ts";
 import { pretendardCss } from "../apps/mobile/scripts/pretendard.ts";
 // @ts-expect-error apps/mobile/web is plain JavaScript the app carries as is, without types
-import { APP_HOME, APP_ORIGIN, homeHost, knownLogins, listedProviders, loopbackHost, openFailure, parseAddress, relayLink, sshDetails, sshOrAddress, savedPcLabel, tabPcs, tailnetHost } from "../apps/mobile/web/shell.js";
+import { APP_HOME, APP_ORIGIN, homeHost, knownLogins, listedProviders, loopbackHost, openFailure, parseAddress, publicHttp, relayLink, signInCode, sshDetails, sshOrAddress, savedPcLabel, tabPcs, tailnetHost } from "../apps/mobile/web/shell.js";
+import { tailnetHost as webTailnetHost } from "../apps/web/bridge/lib/phone.ts";
 import { exportPublicKey, generateKeyPair } from "../packages/mux/relay-e2ee.ts";
 import { SHELL_META, shellHeaders, shellPolicies } from "./shell-build.ts";
 import { encodeOffer } from "../packages/mux/relay-offer.ts";
@@ -51,13 +54,10 @@ describe("the connect tabs (a bundled-home build)", () => {
     expect(page).not.toContain("panel-direct");
   });
 
-  it("keep a scan of the PC's QR on the relay tab, outside what Tailscale turned off hides", () => {
+  it("offer QR scanning on both the relay and Tailscale tabs", () => {
     const relay = panel("relay");
     expect(relay).toMatch(/<button type="button" class="way" data-scan>[\s\S]*?data-ko="PC 화면의 QR 찍기">Scan the QR on the PC's screen</);
-    // only #tailscale-on goes hidden with Tailscale off (connect.js checkTailscale): a scan stays outside it
-    const tailscaleOn = page.slice(page.indexOf('<div id="tailscale-on">'), page.indexOf('id="panel-ssh"'));
-    const scans = [...page.matchAll(/data-scan>/g)].map((match) => match.index!);
-    expect(scans.some((at) => at < page.indexOf('<div id="tailscale-on">') || at > page.indexOf('<div id="tailscale-on">') + tailscaleOn.length)).toBe(true);
+    expect(panel("tailscale")).toContain("data-scan>");
   });
 
   it("put on SSH user@host first, Add by address as a text link to an https address's field, then the PCs this phone is on", () => {
@@ -110,22 +110,40 @@ describe("the one column (a hosted-home build, where the hosted screen did not l
   });
 });
 
-describe("the hosted page's typeface on the app's own pages", () => {
-  it("points each chunk of upstream's stylesheet at the file the demo carries, and fails for one it does not", () => withTempDir("pretendard-", (dir) => {
-    mkdirSync(join(dir, "demo/assets"), { recursive: true });
-    for (const file of ["PretendardVariable.subset.1-Ab12_x.woff2", "PretendardVariable.subset.10-Zz9.woff2", "index-Q1.js"]) writeFileSync(join(dir, "demo/assets", file), "");
-    const face = (n: number) => `@font-face { src: url(./woff2-dynamic-subset/PretendardVariable.subset.${n}.woff2) format('woff2-variations'); }\n`;
+describe("the app's pages as the app carries them", () => {
+  it("hold the address rules with nothing to fetch but the files beside them, and the lines the native builds read", () => withTempDir("app-pages-", async (www) => {
+    await writePages(www);
+    const built = (file: string) => readFileSync(join(www, file), "utf8");
+    const imports = (code: string) => new Bun.Transpiler({ loader: "js" }).scanImports(code).map(({ path }) => path);
+    expect(imports(built("shell.js"))).toEqual(["./pc-address.js"]);
+    expect(imports(built("pc-address.js"))).toEqual([]);
+    // the lines check-hosted-origin.sh and Gradle match, and the one build-web.ts swaps
+    for (const line of ['export const APP_ORIGIN = "https://app.ovis.sh";', 'export const APP_HOME = "hosted";', "export const ACCOUNT_SIGN_IN = true;"]) expect(built("shell.js").split("\n")).toContain(line);
+    const check = spawnSync("sh", [join(import.meta.dir, "../apps/mobile/ios/check-hosted-origin.sh"), join(www, "shell.js"), APP_ORIGIN, APP_HOME, "hosted", join(www, "no-shell"), "build", "sh.ovis.app"], { encoding: "utf8" });
+    expect([check.status, check.stdout]).toEqual([0, ""]);
+    // error.html is served alone: its styles, its picture and its rules are in it
+    expect([...built("error.html").matchAll(/(?:src|href)="(?!data:)([^"]*)"/g)].map(([, to]) => to)).toEqual([]);
+    const scripts = [...built("error.html").matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(([, script]) => script!);
+    expect(scripts.map(imports)).toEqual([[]]);
+  }));
+});
+
+describe("the demo's typeface on the app's own pages", () => {
+  it("points each chunk of the client stylesheet at the file the demo carries, and fails for one it does not", () => withTempDir("pretendard-", (dir) => {
+    mkdirSync(join(dir, "demo"), { recursive: true });
+    for (const file of ["hangul-1-Ab12_x.woff2", "hangul-10-Zz9.woff2", "index-Q1.js"]) writeFileSync(join(dir, "demo", file), "");
+    const face = (n: number) => `@font-face { src: url("./hangul-${n}.woff2") format('woff2-variations'); }\n`;
     writeFileSync(join(dir, "source.css"), face(1) + face(10));
     expect(pretendardCss(join(dir, "source.css"), join(dir, "demo"))).toBe(
-      "@font-face { src: url(./demo/assets/PretendardVariable.subset.1-Ab12_x.woff2) format('woff2-variations'); }\n" +
-      "@font-face { src: url(./demo/assets/PretendardVariable.subset.10-Zz9.woff2) format('woff2-variations'); }\n");
+      "@font-face { src: url(./demo/hangul-1-Ab12_x.woff2) format('woff2-variations'); }\n" +
+      "@font-face { src: url(./demo/hangul-10-Zz9.woff2) format('woff2-variations'); }\n");
     writeFileSync(join(dir, "source.css"), face(2));
-    expect(() => pretendardCss(join(dir, "source.css"), join(dir, "demo"))).toThrow("the demo carries no PretendardVariable.subset.2.woff2");
+    expect(() => pretendardCss(join(dir, "source.css"), join(dir, "demo"))).toThrow("the demo carries no hangul-2.woff2");
   }));
 
   it("is linked by the connect page, which carries the stack's first family", () => {
     expect(readFileSync(join(import.meta.dir, "../apps/mobile/web/index.html"), "utf8")).toContain('<link rel="stylesheet" href="pretendard.css">');
-    expect(readFileSync(join(import.meta.dir, "../apps/mobile/web/shell.css"), "utf8")).toContain('--font-ui: "Pretendard Variable"');
+    expect(readFileSync(join(import.meta.dir, "../apps/mobile/web/shell.css"), "utf8")).toContain('--font-ui: "Ovis Sans"');
   });
 });
 
@@ -135,12 +153,12 @@ describe("the app's own words", () => {
   const texts = ["web/*.html", "web/*.js", "store/*.md", "ios/App/App/Info.plist", "ios/App/App/*.lproj/*.strings", "android/app/src/main/res/values*/*.xml"]
     .flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({ cwd: app })]);
 
-  it("name the PC's screen the hosted app names: Settings → Devices and PCs → Add a connection", () => {
+  it("name the PC's screen the settings have: Settings → PCs & devices → Add a connection", () => {
     expect(texts.length).toBeGreaterThan(5);
-    const stale = texts.filter((file) => /Phone (&|&amp;|and) devices|폰 및 기기/.test(readFileSync(join(app, file), "utf8")));
+    const stale = texts.filter((file) => /Phone (&|&amp;|and) devices|폰 및 기기|Devices and PCs|기기와 PC/.test(readFileSync(join(app, file), "utf8")));
     expect(stale).toEqual([]);
-    expect(readFileSync(join(app, "ios/App/App/Info.plist"), "utf8")).toContain("Settings → Devices and PCs → Add a connection");
-    expect(readFileSync(join(app, "ios/App/App/ko.lproj/InfoPlist.strings"), "utf8")).toContain("설정 → 기기와 PC → 연결 추가");
+    expect(readFileSync(join(app, "ios/App/App/Info.plist"), "utf8")).toContain("Settings → PCs &amp; devices → Add a connection");
+    expect(readFileSync(join(app, "ios/App/App/ko.lproj/InfoPlist.strings"), "utf8")).toContain("설정 → PC와 기기 → 연결 추가");
   });
 
   it("say PC, not machine, in Korean", () => {
@@ -316,17 +334,6 @@ describe("why an address did not open", () => {
     }
   });
 
-  it("has error.html's own copy of homeHost agree with shell.js", () => {
-    const page = readFileSync(join(import.meta.dir, "../apps/mobile/web/error.html"), "utf8");
-    const source = page.match(/function homeHost\(hostname\) \{[\s\S]*?\n {4}\}\n/)?.[0];
-    expect(source).toBeDefined();
-    const pageHomeHost = new Function(`${source}; return homeHost;`)() as (hostname: string) => boolean;
-    const hosts = ["192.168.0.10", "10.0.2.2", "172.16.0.1", "172.32.0.1", "169.254.1.2", "127.0.0.1", "100.64.0.1", "100.127.255.1", "100.128.0.1", "8.8.8.8",
-      "localhost", "app.localhost", "[::1]", "[fd00::1]", "[fe80::1]", "[fd7a:115c:a1e0::1]", "[2001:db8::1]", "studio", "pc.local", "pc.lan", "pc.home.arpa", "pc.internal",
-      "pc.tail1234.ts.net", "herdr.theworld.codes", "local.example.com"];
-    for (const host of hosts) expect([host, pageHomeHost(host)]).toEqual([host, homeHost(host)]);
-  });
-
   it("explains a timeout differently for a home network address and a public server", () => {
     const home = openFailure(parseAddress("192.168.77.20:7317"), "timeout", "x").replace("192.168.77.20:7317", "HOST");
     const server = openFailure(parseAddress("https://herdr.example.com"), "timeout", "x").replace("herdr.example.com", "HOST");
@@ -336,7 +343,7 @@ describe("why an address did not open", () => {
   it("keeps the loading spinner the native apps wait on in index.html's root", () => {
     // MainActivity (PAGE_SCRIPT) lifts its cover once #root no longer holds .boot: a page whose
     // root starts without it would lift the cover before the client is up
-    const page = readFileSync(join(import.meta.dir, "../apps/web/index.html"), "utf8");
+    const page = readFileSync(join(import.meta.dir, "../apps/web/client/index.html"), "utf8");
     expect(page).toMatch(/<div id="root">\s*<div class="boot"/);
   });
 
@@ -370,6 +377,189 @@ describe("why an address did not open", () => {
     expect(said("192.168.77.20:7317", undefined, "socket hang up")).toContain("socket hang up");
     expect(said("192.168.77.20:7317", "not-ovis", "HTTP 404")).toContain("HTTP 404");
     expect(said("192.168.77.20:7317", "not-ovis", "socket hang up")).not.toContain("socket hang up");
+  });
+});
+
+// The phone page (apps/mobile/web/shell.js) and the web client on the same addresses: the same answers, and today's
+// differences between them, each written out as it is.
+
+/** The web client's own reading of the same addresses. */
+const web = { addressOf: (text: string) => webParseAddress(text, WEB_ADDRESS_RULES), publicHttp: webPublicHttp, signInCode: webSignInCode, loopbackHost: (host: string) => webLoopbackHost(host, WEB_ADDRESS_RULES), tailnetHost: webTailnetHost };
+
+type Kind = "phone" | "tailnet" | "home" | "public";
+/** Hosts as a URL names them, and what each one is. */
+const HOSTS: readonly (readonly [string, Kind])[] = [
+  ["localhost", "phone"], ["app.localhost", "phone"], ["127.0.0.1", "phone"], ["127.1.2.3", "phone"], ["[::1]", "phone"],
+  ["100.64.0.1", "tailnet"], ["100.127.255.1", "tailnet"], ["pc.tail1234.ts.net", "tailnet"], ["[fd7a:115c:a1e0::1]", "tailnet"],
+  ["10.0.2.2", "home"], ["172.16.0.1", "home"], ["172.31.255.1", "home"], ["192.168.0.10", "home"], ["169.254.1.2", "home"],
+  ["[fd00::1]", "home"], ["[fc00::1]", "home"], ["[fe80::1]", "home"], ["[febf::1]", "home"],
+  ["studio", "home"], ["pc.local", "home"], ["pc.lan", "home"], ["pc.home.arpa", "home"], ["pc.internal", "home"],
+  ["8.8.8.8", "public"], ["100.63.0.1", "public"], ["100.128.0.1", "public"], ["172.15.0.1", "public"], ["172.32.0.1", "public"], ["192.169.0.1", "public"], ["128.0.0.1", "public"],
+  ["[2001:db8::1]", "public"], ["[fec0::1]", "public"], ["[::ffff:7f00:1]", "public"],
+  ["ovis.example.com", "public"], ["local.example.com", "public"], ["ts.net.example.com", "public"], ["localhost.example.com", "public"], ["10.0.0.1.example.com", "public"],
+];
+
+describe("what an address's host is, to both", () => {
+  it("is the same to the phone page and the web client", () => {
+    for (const [host, kind] of HOSTS) {
+      const url = new URL(`http://${host}:7317`);
+      expect([host, url.hostname]).toEqual([host, host]);
+      const home = kind !== "public";
+      expect([host, homeHost(host), publicHttp(url), web.publicHttp(url)]).toEqual([host, home, !home, !home]);
+      expect([host, tailnetHost(host), web.tailnetHost(host)]).toEqual([host, kind === "tailnet", kind === "tailnet"]);
+      expect([host, loopbackHost(host), web.loopbackHost(host)]).toEqual([host, kind === "phone", kind === "phone"]);
+      expect([host, publicHttp(new URL(`https://${host}`)), web.publicHttp(new URL(`https://${host}`))]).toEqual([host, false, false]);
+    }
+  });
+
+  it("reads capitals in a typed address as the URL writes them", () => {
+    for (const text of ["http://LOCALHOST:7317", "http://PC.Tail1234.TS.NET", "http://Studio.LOCAL", "http://[FD7A:115C:A1E0::1]"]) {
+      expect([text, publicHttp(parseAddress(text)), web.publicHttp(web.addressOf(text)!)]).toEqual([text, false, false]);
+    }
+  });
+
+  it("differs for a public name that starts with 127.: this phone itself to the web client only", () => {
+    for (const host of ["127.0.0.1.example.com", "127.example.com"]) {
+      expect([host, loopbackHost(host), web.loopbackHost(host)]).toEqual([host, false, true]);
+      // and neither takes it for a home address
+      const url = new URL(`http://${host}`);
+      expect([host, homeHost(host), publicHttp(url), web.publicHttp(url)]).toEqual([host, false, true, true]);
+    }
+  });
+});
+
+describe("a typed address, to both", () => {
+  it("opens the same URL from both", () => {
+    for (const [text, href] of [
+      [" my-pc.tailnet.ts.net ", "https://my-pc.tailnet.ts.net/"],
+      ["192.168.0.12:7421", "http://192.168.0.12:7421/"],
+      ["100.64.0.1:7421/?pair=123456", "http://100.64.0.1:7421/?pair=123456"],
+      ["192.168.0.12?pair=1", "http://192.168.0.12/?pair=1"],
+      ["1.2.3.4.example.com", "https://1.2.3.4.example.com/"],
+      ["localhost:7317", "https://localhost:7317/"],
+      ["studio", "https://studio/"],
+      ["demo", "https://demo/"],
+      ["HTTP://Studio:7317", "http://studio:7317/"],
+      ["http://me@my-pc:7317", "http://me@my-pc:7317/"],
+      ["me@my-pc", "https://me@my-pc/"],
+      ["[::1]:7317", "https://[::1]:7317/"],
+      ["", null], ["   ", null], ["ftp://pc.local", null], ["ssh://me@pc", null], ["http://", null], ["my pc", null], ["pc.local:99999", null], ["999.1.1.1", null],
+    ] as const) {
+      expect([text, parseAddress(text)?.href ?? null, web.addressOf(text)?.href ?? null]).toEqual([text, href, href]);
+    }
+  });
+
+  it("differs for a scheme without its slashes: a host named after the scheme to the phone page, no address to the web client", () => {
+    for (const [text, href] of [
+      ["http:/pc.local", "https://http/pc.local"],
+      ["https:pc.local", null],
+      ["pc.local:/x", "https://pc.local/x"],
+      ["mailto:me@pc.local", "https://mailto:me@pc.local/"],
+    ] as const) {
+      expect([text, parseAddress(text)?.href ?? null, web.addressOf(text)?.href ?? null]).toEqual([text, href, null]);
+    }
+  });
+});
+
+describe("a typed SSH login", () => {
+  it("is one, with its user, host and port", () => {
+    for (const [text, user, host, port] of [
+      [" me@studio.lan ", "me", "studio.lan", 22],
+      ["pi@192.168.0.20:2222", "pi", "192.168.0.20", 2222],
+      ["ssh://dev@nas.tail1.ts.net/", "dev", "nas.tail1.ts.net", 22],
+      ["SSH://dev@NAS:22", "dev", "NAS", 22],
+      ["me@[fd7a:115c:a1e0::1]:2200", "me", "fd7a:115c:a1e0::1", 2200],
+      ["me@[1.2]", "me", "1.2", 22],
+      ["me@host:65535", "me", "host", 65535],
+    ] as const) {
+      expect([text, sshOrAddress(text)]).toEqual([text, { ssh: { user, host, port } }]);
+    }
+  });
+
+  it("is none", () => {
+    for (const text of ["", "studio.lan", "https://me@studio.lan", "me@host:0", "me@host:65536", "me@host/path", "me@@host", "me@fd7a::1", "me @host"]) {
+      expect([text, sshOrAddress(` ${text} `)]).toEqual([text, { address: text }]);
+    }
+  });
+});
+
+describe("an account service's sign-in link, to both", () => {
+  it("is one to both, or to neither", () => {
+    for (const [text, is] of [
+      ["https://account.ovis.sh/link?code=ABCD-EFGH", true], ["http://127.0.0.1:8787/link?code=ABCD", true], ["https://account.ovis.sh/link?code=ABCD#x", true],
+      ["https://account.ovis.sh/", false], ["https://account.ovis.sh/link", false], ["https://account.ovis.sh/link/?code=ABCD", false], ["https://account.ovis.sh/link?code=", false],
+      ["https://account.ovis.sh/link?code=abcd-efgh", false], ["https://account.ovis.sh/link?code=ABC", false], ["https://account.ovis.sh/link?code=ABCDEFGHIJKLMNOPQ", false],
+      ["https://account.ovis.sh/link?code=ABCD&next=1", false], ["https://account.ovis.sh/link?code=ABCD&code=EFGH", false],
+    ] as const) {
+      expect([text, signInCode(new URL(text)), web.signInCode(new URL(text))]).toEqual([text, is, is]);
+    }
+  });
+});
+
+describe("a saved PC", () => {
+  const APP = "https://app.ovis.sh";
+  const RELAY = `${APP}/s/0123456789abcdef0123456789abcdef/`;
+  const SSH = "http://127.0.0.1:47320";
+  /** the phone page's three lists as one, in the order saved */
+  const phoneList = (saved: readonly string[], names: Record<string, string>, ssh: Record<string, { label: string }>) => {
+    const pcs = ["relay", "tailscale", "ssh"].flatMap((list) => tabPcs(saved, list, names, ssh) as { origin: string; label: string; way: string }[]);
+    return saved.flatMap((origin) => pcs.filter((pc) => pc.origin === origin).map((pc) => [pc.origin, pc.label, pc.way]));
+  };
+
+  it("has its name and its way", () => {
+    const saved = ["http://100.101.12.7:7317", "https://nas.tail1234.ts.net", "https://nas.tail1234.ts.net:8443", "http://192.168.0.10:7317", "https://ovis.example.com", "http://[fd00::1]:7317", "http://studio:7317", SSH];
+    const names = { "http://192.168.0.10:7317": "desk", "http://studio:7317": "", [SSH]: "me@studio" };
+    const shown = [
+      ["http://100.101.12.7:7317", "100.101.12.7:7317", "tailscale"], ["https://nas.tail1234.ts.net", "nas", "tailscale"], ["https://nas.tail1234.ts.net:8443", "nas", "tailscale"],
+      ["http://192.168.0.10:7317", "desk", "address"], ["https://ovis.example.com", "ovis.example.com", "address"], ["http://[fd00::1]:7317", "[fd00::1]:7317", "address"],
+      ["http://studio:7317", "studio:7317", "address"], [SSH, "me@studio", "ssh"],
+    ];
+    expect(phoneList(saved, names, { [SSH]: { label: "me@studio" } })).toEqual(shown);
+  });
+
+  it("is named where it is a loopback address with no SSH PC behind it, a relay PC or an entry saved unreadable", () => {
+    const saved = [SSH, RELAY, APP, "not an address"];
+    expect(phoneList(saved, {}, {})).toEqual([[SSH, "127.0.0.1:47320", "address"], [RELAY, "0123456789ab", "relay"], ["not an address", "not an address", "broken"]]);
+  });
+});
+
+describe("why an address did not open, word for word", () => {
+  const TAILSCALE = " If Tailscale is off on this phone, turn it on.";
+  const PHONE_ITSELF = " On a phone, localhost and 127.0.0.1 are the phone itself, not your PC.";
+  const PLACE = "Settings → PCs & devices → Add a connection";
+  const phoneSays = (text: string, code: string | undefined, message: string | undefined = "x"): string => openFailure(new URL(text), code, message);
+  const says = (text: string, code: string, said: string, message?: string) => { expect([text, code, phoneSays(text, code, message)]).toEqual([text, code, said.replace("PLACE", PLACE)]); };
+  const LAN = "http://192.168.0.10:7317", TAILNET = "https://desk.tail1234.ts.net", LOCAL = "http://localhost:7317", PUBLIC = "https://ovis.example.com";
+
+  it("tells each reason, and what the address adds to it", () => {
+    says(LAN, "cancelled", "");
+    const notOvis = (status: string) => `192.168.0.10:7317 answered${status}, but it is not Ovis: another web server, or herdr itself, which the app cannot open. Open the address Ovis shows under PLACE on the PC.`;
+    says(LAN, "not-ovis", notOvis(" (HTTP 404)"), "HTTP 404");
+    says(LAN, "not-ovis", notOvis(""), "socket hang up");
+    says(LAN, "not-ovis", notOvis(""), "HTTP 404 Not Found");
+    const refused = (host: string) => `${host} refused the connection: nothing listens there. Ovis has to run on the PC (herdr alone is not enough), and by default it listens only on the PC itself (127.0.0.1). Open the address Ovis shows under PLACE on the PC.`;
+    says(LAN, "refused", refused("192.168.0.10:7317"));
+    says(TAILNET, "refused", refused("desk.tail1234.ts.net"));
+    says(LOCAL, "refused", refused("localhost:7317") + PHONE_ITSELF);
+    const slow = (host: string) => `${host} did not answer within 20 seconds. The PC may be off, or out of this phone's reach: a home network address does not open over mobile data or another Wi-Fi, and a firewall on the PC can block the port.`;
+    says(LAN, "timeout", slow("192.168.0.10:7317"));
+    says(TAILNET, "timeout", slow("desk.tail1234.ts.net") + TAILSCALE);
+    says("http://[fd7a:115c:a1e0::1]:7317", "timeout", slow("[fd7a:115c:a1e0::1]:7317") + TAILSCALE);
+    says(PUBLIC, "timeout", "Nothing came back from ovis.example.com within 20 seconds. The server may be down, or this phone's connection (or a VPN on it) may not reach it.");
+    const unknown = (name: string) => `${name} was not found. Check the name, or open the address Ovis shows under PLACE on the PC.`;
+    says("http://studio:7317", "unknown-host", unknown("studio"));
+    says(TAILNET, "unknown-host", unknown("desk.tail1234.ts.net") + TAILSCALE);
+  });
+
+  it("tells any other reason by its own message", () => {
+    for (const code of ["no-answer", "other", undefined]) {
+      expect([code, phoneSays(LAN, code, "No route to host")]).toEqual([code, "192.168.0.10:7317 could not be reached: No route to host"]);
+      expect([code, phoneSays(TAILNET, code, "No route to host")]).toEqual([code, `desk.tail1234.ts.net could not be reached: No route to host${TAILSCALE}`]);
+    }
+  });
+
+  it("takes a public name that starts with 127. for no address of the phone", () => {
+    expect(phoneSays("http://127.example.com", "refused")).not.toContain(PHONE_ITSELF);
   });
 });
 
@@ -659,6 +849,10 @@ describe("the hosted origin a build gives the native apps", () => {
     expect(existsSync(inApp("shell/index.shellpage"))).toBe(true);
     const project = readFileSync(join(app, "ios/App/App.xcodeproj/project.pbxproj"), "utf8");
     expect(project).toContain('\\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\\" \\"$ACTION\\"');
+    // the new screens, in a shell that has them (nextFile)
+    writeFileSync(join(dir, "bundled-shell/shell/next.html"), "<!doctype html><p>");
+    expect(carry("bundled").status).toBe(0);
+    expect(readFileSync(inApp("shell/next.shellpage"), "utf8")).toBe("<!doctype html><p>");
     // a page the app has no route for fails the build, where it would otherwise sit under the app's own host as a page
     writeFileSync(join(dir, "bundled-shell/shell/other.html"), "<!doctype html>");
     const other = carry("bundled");

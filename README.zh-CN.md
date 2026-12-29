@@ -37,25 +37,23 @@ Ovis 运行在智能体所在的那台电脑上，手机或任意浏览器都可
 
 ## 安装
 
-**桌面应用：** [Mac](https://ovis.sh/Ovis-mac-arm64.dmg)（[Intel](https://ovis.sh/Ovis-mac-x64.dmg)）· [Windows](https://ovis.sh/Ovis-win-x64.exe) · [Linux](https://ovis.sh/Ovis-linux-x64.deb)（[全部版本](docs/guide.md#the-desktop-app)）。无需安装其他东西。它只显示自己启动的终端；想看到 herdr 或 Herdr 应用里已有的终端，请改用下面的命令安装。
-
 **在终端里，** 三步：
 
 1. **安装：** Linux 或 macOS 上运行 `curl -fsSL https://ovis.sh/install.sh | sh`，Windows 上在 PowerShell 里运行 `irm https://ovis.sh/install.ps1 | iex`。
 2. **打开：** http://127.0.0.1:7317（有桌面的电脑上，安装程序会替你打开）。
 3. **运行时：** 在 Linux 和 macOS 上全新安装时安装并使用 herdr-core（有 Herdr 应用时用它自带的）；只要已有 herdr 或以前装过的 Ovis 插件，就继续用 herdr。有 Herdr 应用但它的 herdr-core 没有响应时也用 herdr，不会去下载 herdr-core。在 Windows 上，除非装了 herdr-core 而没有 herdr，安装程序都用 herdr，用其他方式启动的 Ovis 也用 herdr。在 **设置 > 运行时** 里可以看到当前用的是哪一个，在受支持的版本上也可以更改。
 
-**在手机上：** iPhone 应用已在 [App Store](https://apps.apple.com/app/id6824664162) 上架，Android 应用已在 [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app) 上架（也可通过签名的 [GitHub APK / Obtainium](docs/guide.md#android-apk-without-google-play) 安装）。打开应用就是 **连接电脑** 页面。[手机设置 →](docs/guide.md#on-your-phone)
+**在手机上：** iPhone 应用已在 [App Store](https://apps.apple.com/app/id6824664162) 上架，Android 应用已在 [Google Play](https://play.google.com/store/apps/details?id=sh.ovis.app) 上架（也可通过签名的 [GitHub APK / Obtainium](docs/guide.md#android-apk-without-google-play) 安装）。打开应用就是 **连接你的电脑** 页面。[手机设置 →](docs/guide.md#on-your-phone)
 
 <a href="https://apps.apple.com/app/id6824664162"><img src="ovis-site/assets/app-store/badge-zh.svg" alt="在 App Store 下载" height="48"></a> <a href="https://play.google.com/store/apps/details?id=sh.ovis.app"><img src="ovis-site/assets/google-play/badge-zh.svg" alt="去 Google Play 商店下载" height="48"></a>
 
 ## 随时随地访问你的电脑
 
-用 GitHub、Google 或 Apple 登录你的 Ovis 账户（第一次登录即创建账户），账户里的电脑就会出现在你的其他设备上：Mac、Windows、Linux 上的桌面应用，iPhone 和 Android 应用，以及任意打开 [app.ovis.sh](https://app.ovis.sh) 的浏览器。应用与电脑在同一 Wi-Fi 或 Tailscale 上时直接连接；否则以及在浏览器中，通过端到端加密的 Ovis 中继连接，网络上无需任何设置。[账户如何工作 →](docs/guide.md#through-an-account)
+用 GitHub、Google 或 Apple 登录你的 Ovis 账户（第一次登录即创建账户），账户里的电脑就会出现在你的其他设备上：iPhone 和 Android 应用，以及任意打开 [app.ovis.sh](https://app.ovis.sh) 的浏览器。应用与电脑在同一 Wi-Fi 或 Tailscale 上时直接连接；否则以及在浏览器中，通过端到端加密的 Ovis 中继连接，网络上无需任何设置。[账户如何工作 →](docs/guide.md#through-an-account)
 
-- **添加电脑。** 在这台电脑上打开 **设置 → 电脑和设备 → 添加连接 → Ovis 中继**，登录并选择 **将此电脑添加到我的账号**（同时会开启中继）。
-- **添加手机或其他设备。** 在该设备上登录同一账户并打开电脑。无需批准，登录就是钥匙。丢失的设备可在 **设置 → 电脑和设备 → 管理账号 → 设备 → 断开连接** 中从所有电脑移除。
-- **不用账户。** 也可以用 Tailscale、同一 Wi-Fi 或 SSH：在手机上选 **连接电脑** 中的 **Tailscale** 或 **SSH** 标签，在桌面上选 **添加连接 → Tailscale** 或 **SSH**。Android 应用可以自己通过 SSH 连接电脑，还能在那里安装 Ovis。[远程电脑 →](docs/remote-pcs.md)
+- **添加电脑。** 在这台电脑上打开 **设置 → 电脑和设备 → 添加连接**，开启 Ovis 中继，然后在 **账号** 中登录并选择 **添加这台电脑**。
+- **添加手机或其他设备。** 在该设备上登录同一账户并打开电脑。无需批准，登录就是钥匙。丢失的设备可在 **设置 → 电脑和设备 → 管理账号** 中用 **移除** 从账号的所有电脑移除。用配对码建立的配对需在那台电脑上移除。
+- **不用账户。** 也可以用 Tailscale 或同一 Wi-Fi：在手机首页的 **电脑的链接或地址** 中输入地址，在桌面上选 **添加连接 → 按地址添加电脑**。[远程电脑 →](docs/guide.md#remote-pcs)
 
 ## 功能
 
@@ -64,8 +62,7 @@ Ovis 运行在智能体所在的那台电脑上，手机或任意浏览器都可
 - **推送通知。** 应用关闭时也能收到。
 - **真正的终端，一键即达。** 手机上还有按键栏。
 - **随时随地启动新智能体。** 在桌面或手机上选好文件夹即可。
-- **所有工作区，一个列表。** 也包括通过中继或 SSH 连接的你的其他电脑。
-- **用你选的浏览器打开链接。** 桌面应用可以用你选的浏览器打开网页链接（**设置 → 聊天 → 文件**）。
+- **所有工作区，一个列表。** 也包括通过中继或地址连接的你的其他电脑。
 
 [全部功能 →](docs/guide.md#features)
 
@@ -84,7 +81,7 @@ Ovis 运行在智能体所在的那台电脑上，手机或任意浏览器都可
 
 ## 文档
 
-- **[用户指南](docs/guide.md)：** [快速入门](docs/guide.md#quick-start) · [支持的智能体](docs/guide.md#supported-agents) · [手机](docs/guide.md#on-your-phone) · [远程电脑](docs/remote-pcs.md) · [终端界面（`ovis tui`）](docs/tui.md) · [配置](docs/guide.md#configuration) · [常见问题](docs/guide.md#faq)
+- **[用户指南](docs/guide.md)：** [快速入门](docs/guide.md#quick-start) · [支持的智能体](docs/guide.md#supported-agents) · [手机](docs/guide.md#on-your-phone) · [远程电脑](docs/guide.md#remote-pcs) · [配置](docs/guide.md#configuration) · [常见问题](docs/guide.md#faq)
 - **[INSTALL.md](INSTALL.md)：** 一行安装命令的分步说明。
 - **[用编程智能体设置电脑](docs/agent-setup.md)：** 一句可直接粘贴的话，以及智能体安装 Ovis 并把电脑加入你账户时遵循的 [Skill](skills/ovis-setup/SKILL.md)。
 - **[Ovis 工作区 Skill](skills/ovis-workspace/SKILL.md)：** 在 Ovis 终端里运行的智能体用 `ovis sdk call` 找到自己的窗格、列出已打开的内容、打开标签页并拆分窗格，不会动你打开的标签页。
@@ -94,7 +91,7 @@ Ovis 运行在智能体所在的那台电脑上，手机或任意浏览器都可
 
 ## 参与贡献
 
-环境准备和检查步骤见 [CONTRIBUTING.md](CONTRIBUTING.md)，另可参考[开发文档](docs/development.md)、[DESIGN.md](DESIGN.md) 和 [SECURITY.md](SECURITY.md)。编程智能体在帮人安装时遵循 [INSTALL.md](INSTALL.md)，设置电脑并加入账户时遵循 [ovis-setup Skill](skills/ovis-setup/SKILL.md)。
+环境准备和检查步骤见 [CONTRIBUTING.md](CONTRIBUTING.md)，另可参考[开发文档](docs/development.md)和 [SECURITY.md](SECURITY.md)。编程智能体在帮人安装时遵循 [INSTALL.md](INSTALL.md)，设置电脑并加入账户时遵循 [ovis-setup Skill](skills/ovis-setup/SKILL.md)。
 
 ## 致谢
 
