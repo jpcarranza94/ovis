@@ -4,22 +4,19 @@
  *   bun scripts/devsys-metrics.ts [--daily | --weekly] [--days N] [--repo owner/name] [--max-runs 300] [--max-calls 800] [--issue <title>]
  * --daily is the throughput section over one day: merges per hour and the busiest hour, opened vs merged pull requests,
  * the time from the merge queue run's success to the merge, and dequeues by reason. --weekly is the CI section over
- * seven days: how the last full search of the formal models ended, merge queue and pull request run times, browser
- * matrices, per-job p50/p90, queue waits, failures by job and Fast checks on self-hosted vs hosted runners. With neither, both sections over seven days; --days (at most MAX_DAYS)
+ * seven days: how the last full search of the formal models ended, merge queue and pull request run times,
+ * per-job p50/p90, queue waits, failures by job and Fast checks on self-hosted vs hosted runners. With neither, both sections over seven days; --days (at most MAX_DAYS)
  * overrides the window, a half-open [since, until) aligned to the second.
  * It only reads: REST GETs and GraphQL queries through `gh api`, one page per call, and stops with an error once
  * --max-calls calls are spent. A read the server caps (a search past 1000 results, a day of runs past 1000, more than 100
  * queue removals of one pull request) is never taken for the whole: the section names it under `incomplete`.
  * --issue <title> then replaces the body of the one open issue of that exact title the workflow's token opened
- * (issueAction, as for the CI flakes issue), or creates it with the label LABEL; without it nothing is written.
+ * (issueAction), or creates it with the label LABEL; without it nothing is written.
  * .github/workflows/metrics.yml runs it once a day.
  *
  * Every computation below is a pure function over fixture-shaped data; buildReport alone does the I/O.
  */
 import { parseArgs } from "node:util";
-import { gh } from "./ci-flakes.ts";
-import { ISSUE_AUTHOR, issueAction, type ListedIssue } from "./ci-flakes-issue.ts";
-import { matrixJobs } from "./release-ci-reuse.ts";
 
 export interface Run {
   readonly id: number;
@@ -199,55 +196,6 @@ export function fastChecksByRunner(jobs: readonly Job[]): Record<RunnerKind, Sta
   return Object.fromEntries(RUNNER_KINDS.map((kind) => [kind, stats(times.get(kind) ?? [])])) as Record<RunnerKind, Stats>;
 }
 
-interface JobRead { readonly run: Run; readonly items: readonly Job[]; readonly total: number }
-
-const ranBrowserScripts = (job: Job) =>
-  job.steps?.some((step) => step.name === "Browser regression (parallel)" && step.conclusion === "success");
-
-function browserMatrix({ run, items, total }: JobRead) {
-  if (run.status !== "completed" || run.run_attempt !== 1 || items.length !== total || items.some((j) => j.run_attempt !== 1)) return;
-  const jobs = items.filter((j) => j.name.startsWith("Browser regression (other scripts"));
-  const names = new Set(jobs.map((j) => j.name));
-  if (!jobs.length || !matrixJobs(jobs.length).every((name) => names.has(name))) return;
-  const runners = countBy(jobs, classifyRunner);
-  if (runners.unknown) return;
-
-  let first = Infinity, last = -Infinity, runner = 0, lastWait = 0;
-  for (const job of jobs) {
-    if (job.status !== "completed" || job.conclusion !== "success" || !job.started_at || !job.completed_at) return;
-    if (!ranBrowserScripts(job)) return;
-    const created = Date.parse(job.created_at), started = Date.parse(job.started_at), completed = Date.parse(job.completed_at);
-    if (!(created <= started && started <= completed)) return;
-    runner += completed - started;
-    first = Math.min(first, created);
-    if (completed > last || (completed === last && started - created > lastWait)) {
-      last = completed;
-      lastWait = started - created;
-    }
-  }
-  return {
-    event: run.event, shards: jobs.length, hosted_shards: runners.hosted ?? 0,
-    runner: runner / MINUTE, wall: (last - first) / MINUTE, lastWait: lastWait / MINUTE,
-  };
-}
-
-export function browserMatrixStats(reads: readonly JobRead[]) {
-  const matrices = reads.map(browserMatrix).filter((m) => m !== undefined);
-  const groups = new Map<string, typeof matrices>();
-  for (const m of matrices) {
-    const key = `${m.event}/${m.shards}/${m.hosted_shards}`;
-    const group = groups.get(key);
-    if (group) group.push(m);
-    else groups.set(key, [m]);
-  }
-  return [...groups.values()].map((group) => ({
-    event: group[0]!.event, shards: group[0]!.shards, hosted_shards: group[0]!.hosted_shards,
-    runner: stats(group.map((m) => m.runner)),
-    wall: stats(group.map((m) => m.wall)),
-    last_job_wait: stats(group.map((m) => m.lastWait)),
-  })).sort((a, b) => a.event.localeCompare(b.event) || a.shards - b.shards || a.hosted_shards - b.hosted_shards);
-}
-
 /** Every k-th item so the sample covers the whole list, not just its start. */
 export function sampleEvenly<T>(items: readonly T[], max: number): { sample: T[]; truncated: boolean } {
   if (items.length <= max) return { sample: [...items], truncated: false };
@@ -371,7 +319,6 @@ export interface CiSection {
   readonly full_models: FullModelsRun | null;
   readonly merge_queue_run: Stats;
   readonly pull_request_run: Stats;
-  readonly browser_other: ReturnType<typeof browserMatrixStats>;
   readonly jobs: Record<string, Stats>;
   readonly waits: Record<RunnerKind, WaitStats>;
   readonly failures: Record<string, number>;
@@ -395,7 +342,6 @@ export interface Report {
 
 const iso = (d: Date): string => `${d.toISOString().slice(0, 19)}Z`;
 const fmt = (v: unknown): string => (v === null || v === undefined ? "n/a" : String(v));
-const pair = (s: Stats): string => `${fmt(s.p50_min)} / ${fmt(s.p90_min)}`;
 const statText = (s: Stats): string => `p50 ${fmt(s.p50_min)} / p90 ${fmt(s.p90_min)} min, n=${s.n}`;
 const cell = (text: string): string => text.replaceAll("|", "\\|");
 const listed = (counts: Record<string, number>): string =>
@@ -441,11 +387,6 @@ export function renderMarkdown(r: Report): string {
       `| Pull request run time (success) | ${statText(c.pull_request_run)} |`,
       ...RUNNER_KINDS.map((kind) => `| ${FAST_JOB} on ${kind} runners (success) | ${statText(c.fast_checks[kind])} |`),
       "",
-      "### Browser regression (other scripts), complete successful first attempts", "",
-      "Minutes per matrix, p50 / p90. Runner time sums all shards. Wall time spans the first job creation to the last completion. Queue wait is for the last shard to finish.", "",
-      "| Event | Shards | GitHub-hosted shards | Runs | Runner time | Wall time | Queue wait |", "| --- | ---: | ---: | ---: | ---: | ---: | ---: |",
-      ...c.browser_other.map((m) => `| ${m.event} | ${m.shards} | ${m.hosted_shards} | ${m.runner.n} | ${pair(m.runner)} | ${pair(m.wall)} | ${pair(m.last_job_wait)} |`),
-      "",
       `### Queue wait (started_at - created_at), over ${WAIT_LIMIT_MIN} min counted`, "",
       "| Runner | Jobs | Over limit | p50 min | p90 min | Max min |", "| --- | ---: | ---: | ---: | ---: | ---: |",
       ...RUNNER_KINDS.map((kind) => {
@@ -468,6 +409,16 @@ export function renderMarkdown(r: Report): string {
   return lines.join("\n");
 }
 
+/** `input` is the call's standard input. */
+async function gh(args: string[], input?: string): Promise<string> {
+  const child = Bun.spawn(["gh", ...args], { stdin: input === undefined ? "ignore" : new Blob([input]), stdout: "pipe", stderr: "pipe" });
+  const [stdout, stderr, code] = await Promise.all([
+    new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited,
+  ]);
+  if (code !== 0) throw new Error(stderr.trim() || stdout.trim());
+  return stdout;
+}
+
 type Get = <T>(args: string[]) => Promise<T>;
 
 /**
@@ -486,7 +437,7 @@ export async function attempts(budget: Budget, what: string, call: () => Promise
 }
 
 const client = (budget: Budget): Get => async <T>(args: string[]): Promise<T> =>
-  JSON.parse(await attempts(budget, args.find((arg) => !arg.startsWith("-")) ?? "a call", () => gh(["api", ...args], { attempts: 1 }))) as T;
+  JSON.parse(await attempts(budget, args.find((arg) => !arg.startsWith("-")) ?? "a call", () => gh(["api", ...args]))) as T;
 
 /** Every page of a REST list, one counted call each, and the total the first page reports (else what was read). */
 async function restPages<B, T>(get: Get, path: string, pick: (body: B) => { items: readonly T[]; total?: number }): Promise<{ items: T[]; total: number }> {
@@ -617,7 +568,6 @@ async function ciSection(get: Get, repo: string, w: Window, maxRuns: number): Pr
     full_models: lastFull ? { created_at: lastFull.created_at, conclusion: lastFull.conclusion, html_url: lastFull.html_url } : null,
     merge_queue_run: runDurationStats(queue.runs, "merge_group"),
     pull_request_run: runDurationStats(prRuns.runs, "pull_request"),
-    browser_other: browserMatrixStats(reads),
     jobs: jobDurations(jobs),
     waits: waitStats(jobs),
     failures: failuresByJob(jobs),
@@ -628,7 +578,7 @@ async function ciSection(get: Get, repo: string, w: Window, maxRuns: number): Pr
     jobs_read: jobs.length,
     incomplete: [
       ...[...queue.incomplete, ...prRuns.incomplete].map((entry) => `run times and the job sample: ${entry}`),
-      ...gap("browser matrices, job times, waits, failures, Fast checks: sampled runs whose job list was read whole", reads.length - shortRuns, reads.length),
+      ...gap("job times, waits, failures, Fast checks: sampled runs whose job list was read whole", reads.length - shortRuns, reads.length),
     ],
   };
 }
@@ -639,6 +589,26 @@ export async function buildReport(opts: Options, now: Date, budget: Budget): Pro
   const t = opts.daily ? await throughput(get, opts.repo, w) : null;
   const ci = opts.weekly ? await ciSection(get, opts.repo, w, opts.maxRuns) : null;
   return { repo: opts.repo, generated_at: iso(now), window: { since: iso(w.since), until: iso(w.until), days: opts.days }, api_calls: budget.used, api_budget: budget.limit, throughput: t, ci };
+}
+
+const ISSUE_AUTHOR = "github-actions[bot]";
+
+interface ListedIssue {
+  readonly number: number;
+  readonly title: string;
+  readonly user: { readonly login: string } | null;
+  /** Set on a pull request, which the issues endpoint lists too. */
+  readonly pull_request?: unknown;
+}
+
+type IssueAction = { readonly kind: "create" } | { readonly kind: "update"; readonly number: number };
+
+/** Update the oldest open issue titled `title` exactly that ISSUE_AUTHOR opened, or create one when there is none. */
+function issueAction(open: readonly ListedIssue[], title: string): IssueAction {
+  const [number] = open
+    .filter((issue) => issue.pull_request === undefined && issue.title === title && issue.user?.login === ISSUE_AUTHOR)
+    .map((issue) => issue.number).sort((a, b) => a - b);
+  return number === undefined ? { kind: "create" } : { kind: "update", number };
 }
 
 /**
@@ -653,11 +623,11 @@ async function writeIssue(budget: Budget, repo: string, title: string, body: str
   // a write is not repeated on a server error: it may have been done
   switch (action.kind) {
     case "create": {
-      const created: { html_url: string } = JSON.parse(await gh(["api", "-X", "POST", `repos/${repo}/issues`, "--input", "-"], { attempts: 1, input: JSON.stringify({ title, body, labels: [LABEL] }) }));
+      const created: { html_url: string } = JSON.parse(await gh(["api", "-X", "POST", `repos/${repo}/issues`, "--input", "-"], JSON.stringify({ title, body, labels: [LABEL] })));
       return `Created ${created.html_url}`;
     }
     case "update":
-      await gh(["api", "-X", "PATCH", `repos/${repo}/issues/${action.number}`, "--input", "-", "--silent"], { attempts: 1, input: JSON.stringify({ body }) });
+      await gh(["api", "-X", "PATCH", `repos/${repo}/issues/${action.number}`, "--input", "-", "--silent"], JSON.stringify({ body }));
       return `Updated https://github.com/${repo}/issues/${action.number}`;
     default: return action satisfies never;
   }

@@ -22,7 +22,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -59,6 +59,9 @@ export type ConfigExpectation =
   | { readonly kind: "pass"; readonly cfg: string }
   | { readonly kind: "violate"; readonly cfg: string; readonly invariant: string };
 
+/** Part `index` of `total`, from 1. */
+export interface Part { readonly index: number; readonly total: number }
+
 export interface VerifyTlaOptions {
   readonly suites: readonly TlaSuiteName[];
   readonly tsModels: readonly TsModel[];
@@ -66,6 +69,8 @@ export interface VerifyTlaOptions {
   readonly full: boolean;
   /** of `tsModels`, only those that read a file changed since this commit (scripts/verify-tla-touched.ts) */
   readonly since?: string | undefined;
+  /** of what the other options select, only this part's share of the configs and the runs (`partOf`) */
+  readonly part?: Part | undefined;
   readonly engine: TlaEngine;
   readonly workers: number;
   readonly configFilter: string | null;
@@ -332,6 +337,7 @@ export function parseCliArgs(
   let full = false;
   let fast = false;
   let since: string | undefined;
+  let part: Part | undefined;
   let engine: TlaEngine = "tla-ts";
   let workers = defaultWorkers;
   let configFilter: string | null = null;
@@ -401,6 +407,13 @@ export function parseCliArgs(
       if (!since) throw new Error("--since requires a commit (in a pull request's CI run, RATCHET_BASE).");
       continue;
     }
+    if (arg === "--part") {
+      const value = argv[++i] ?? "";
+      const [index, total] = (/^(\d+)\/(\d+)$/.exec(value)?.slice(1) ?? []).map(Number);
+      if (!index || !total || index > total || !Number.isSafeInteger(total)) throw new Error(`--part must be "k/n" with 1 <= k <= n, got "${value}".`);
+      part = { index, total };
+      continue;
+    }
     if (arg === "--config") {
       const value = argv[++i];
       if (!value) throw new Error("--config requires a .cfg file name.");
@@ -426,11 +439,11 @@ export function parseCliArgs(
     throw new Error(`--engine tlc (Java TLC) checks .tla specs only, not TypeScript formal/*.tla.ts models.`);
   }
 
-  return { suites: finalSuites, tsModels: finalTsModels, full: full || !explicitSelection, since, engine, workers, configFilter, help };
+  return { suites: finalSuites, tsModels: finalTsModels, full: full || !explicitSelection, since, part, engine, workers, configFilter, help };
 }
 
 const usage = (): string => [
-  "Usage: bun run verify:tla [--fast | --full | all | composer | pending | ts | <model>...] [--since <commit>] [--workers <n>] [--engine tla-ts|tlc] [--config <file.cfg>]",
+  "Usage: bun run verify:tla [--fast | --full | all | composer | pending | ts | <model>...] [--since <commit>] [--part <k/n>] [--workers <n>] [--engine tla-ts|tlc] [--config <file.cfg>]",
   "",
   "Runs Ovis's TLA+ specifications and TypeScript-native formal/*.tla.ts models.",
   "  --fast    ComposerLease.tla (13 configs) + the formal/*.tla.ts models under about 15 s, at their smaller bounds, and",
@@ -441,6 +454,7 @@ const usage = (): string => [
   `  <model>   One or more of: ${loadTsModels().map(({ name }) => name).join(", ")}`,
   "  --since   Of those models, with --fast the slow ones too, only the ones that read a file changed since the commit; all",
   "            but the slow ones where a changed file may affect them all",
+  "  --part    Of the configs, models and mutants, only every n-th, from the k-th on: the parts 1/n to n/n check each once",
   "",
   "A mutant is one break of a model's target, listed in the model's formal/<name>.model.json; the model must violate the rule it names.",
 ].join("\n");
@@ -468,6 +482,14 @@ export function tsRuns(models: readonly TsModel[]): TsRun[] {
     ...models.map(({ name, file }) => ({ name, file })),
     ...models.flatMap(({ name, file, target, mutants }) => mutants.map((mutant) => ({ name: `${name}::${mutant.name}`, file, mutant: { ...mutant, target } }))),
   ];
+}
+
+/**
+ * Every n-th of `items`, from the k-th on, or all where there is no part. Each item is in exactly one part, a new one with no
+ * list to add it to. The mutants of a model stand beside each other and take about as long, so the parts' times come out alike.
+ */
+export function partOf<Item>(items: readonly Item[], part: Part | undefined): Item[] {
+  return items.filter((_, at) => part === undefined || at % part.total === part.index - 1);
 }
 
 export const TLA_TOOLS_DIR = ".claude/tla-tools";
@@ -515,6 +537,41 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
   const stampPath = join(toolsDir, "node_modules", ".ovis-tla-install-stamp");
   const lockHash = createHash("sha256").update(readFileSync(join(toolsDir, "bun.lock"))).digest("hex");
 
+  // Formal models import TLA's current API (`import { TLA } from "tla"`). Keep the
+  // checker isolated from the root TypeScript installation, while making that
+  // package name resolvable from model files and their temporary mutant copies.
+  const linkTlaPackage = (): void => {
+    const link = join(repo, "node_modules", "tla");
+    const target = join(toolsDir, "node_modules", "tla");
+    mkdirSync(join(repo, "node_modules"), { recursive: true });
+    const pointsToTarget = (): boolean => {
+      try {
+        return realpathSync(link) === realpathSync(target);
+      } catch {
+        return false;
+      }
+    };
+    if (pointsToTarget()) return;
+    try {
+      const existing = lstatSync(link);
+      if (!existing.isSymbolicLink()) {
+        throw new Error(`Cannot install isolated tla: ${link} already exists and is not a link to ${target}.`);
+      }
+      // A dangling or stale link is safe to replace. A real directory or file is
+      // left untouched so a user's unrelated installation cannot be deleted.
+      rmSync(link, { recursive: true, force: true });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    try {
+      symlinkSync(target, link, process.platform === "win32" ? "junction" : "dir");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST" || !pointsToTarget()) {
+        throw new Error(`Cannot install isolated tla package link at ${link}.`, { cause: error });
+      }
+    }
+  };
+
   const isReady = (): boolean => {
     if (!existsSync(indexPath) || !existsSync(cliPath) || !existsSync(stampPath)) return false;
     try {
@@ -524,7 +581,10 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
     }
   };
 
-  if (isReady()) return { indexPath, cliPath };
+  if (isReady()) {
+    linkTlaPackage();
+    return { indexPath, cliPath };
+  }
 
   // Serialize installation across concurrent processes (e.g., `check fast` running `verify:tla --fast`
   // alongside `scripts/verify-tla.test.ts` on a fresh checkout).
@@ -601,7 +661,10 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
   };
 
   while (!acquired) {
-    if (isReady()) return { indexPath, cliPath };
+    if (isReady()) {
+      linkTlaPackage();
+      return { indexPath, cliPath };
+    }
     try {
       writeFileSync(lockPath, owner, { flag: "wx", mode: 0o600 });
       acquired = true;
@@ -631,7 +694,10 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
   }
 
   try {
-    if (isReady()) return { indexPath, cliPath };
+    if (isReady()) {
+      linkTlaPackage();
+      return { indexPath, cliPath };
+    }
     // Reuse an unstamped matching pre-installed copy (initial bootstrap / offline image) without hitting the network.
     // If a stamp already exists with a different lockHash, transitive lockfile deps changed so re-run frozen install.
     const pinnedVersion = readPinnedTlaVersion(toolsDir);
@@ -643,6 +709,7 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
       readInstalledTlaVersion(toolsDir) === pinnedVersion
     ) {
       writeFileSync(stampPath, `${lockHash}\n`);
+      linkTlaPackage();
       return { indexPath, cliPath };
     }
     console.log(`Installing pinned tla-ts into ${TLA_TOOLS_DIR}...`);
@@ -655,6 +722,7 @@ export function ensureTlaTsInstalled(): { readonly indexPath: string; readonly c
       throw new Error(`Failed to install tla-ts in ${TLA_TOOLS_DIR} (exit=${install.status ?? 1}).`);
     }
     writeFileSync(stampPath, `${lockHash}\n`);
+    linkTlaPackage();
     return { indexPath, cliPath };
   } finally {
     unlinkIfOwned(lockPath, owner);
@@ -819,11 +887,16 @@ function startTsWorker(command: readonly string[]): { check(run: TsRun): Promise
   // read from the start, so that a full pipe never stops the worker
   const stderr = new Response(proc.stderr).text();
   const lines = linesOf(proc.stdout);
-  const exited = async (at: string): Promise<Error> => new Error(`verify-tla-ts-worker exited with code ${await proc.exited} at ${at}:\n${await stderr}`);
+  const exited = async (at: string, cause?: unknown): Promise<Error> => new Error(`verify-tla-ts-worker exited with code ${await proc.exited} at ${at}:\n${await stderr}`, { cause });
   return {
     async check(run) {
-      await proc.stdin.write(`${JSON.stringify(run)}\n`);
-      await proc.stdin.flush();
+      try {
+        await proc.stdin.write(`${JSON.stringify(run)}\n`);
+        await proc.stdin.flush();
+      } catch (error) {
+        // it ended after its last answer: that the pipe is broken does not say why
+        throw await exited(run.name, error);
+      }
       const line = await lines.next();
       if (line.done) throw await exited(run.name);
       return parseWorkerResult(line.value, run.name);
@@ -853,7 +926,7 @@ export async function runTsWorker(
   }
 }
 
-/** `tla` keeps the memory of every model it has checked, and Node ends at 4 GB: past this a new worker takes over. */
+/** `tla` keeps model state in a worker. Rotate after a large run so later models get a clean process. */
 const MEMORY_FULL = 2 * 1024 ** 3;
 
 /** Checks `runs` in `poolSize` workers and prints each result. A worker takes the next run when it is free. */
@@ -892,11 +965,12 @@ export async function runTsPool(runs: readonly TsRun[], poolSize: number, comman
   }
 }
 
-async function runTsModels(models: readonly TsModel[], workers: number, tlaIndexPath: string, full: boolean): Promise<boolean> {
-  const runs = tsRuns(models);
+async function runTsModels(models: readonly TsModel[], { workers, full, part }: VerifyTlaOptions, tlaIndexPath: string): Promise<boolean> {
+  const all = tsRuns(models);
+  const runs = partOf(all, part);
   const poolSize = Math.min(4, workers, runs.length);
   const label = poolSize === 1 ? "1 persistent Node worker" : `${poolSize} persistent Node workers`;
-  console.log(`\n[ts] formal/*.tla.ts (${models.length} models${full ? " at their larger bounds" : ""}, ${runs.length - models.length} mutants, ${label})`);
+  console.log(`\n[ts] formal/*.tla.ts (${models.length} models${full ? " at their larger bounds" : ""}, ${all.length - models.length} mutants, ${label})${part ? `, part ${part.index} of ${part.total}: ${runs.length} of the ${all.length} runs` : ""}`);
   return runTsPool(runs, poolSize, workerCommand(tlaIndexPath, 1, full));
 }
 
@@ -934,6 +1008,7 @@ if (import.meta.main) {
         process.exit(2);
       }
     }
+    expectations = partOf(expectations, options.part);
     const ok =
       options.engine === "tla-ts"
         ? await runSuiteInProcess(suite, expectations, options, tlaTools!.indexPath)
@@ -942,7 +1017,7 @@ if (import.meta.main) {
   }
 
   if (tsModels.length > 0) {
-    if (!(await runTsModels(tsModels, options.workers, tlaTools!.indexPath, options.full))) allOk = false;
+    if (!(await runTsModels(tsModels, options, tlaTools!.indexPath))) allOk = false;
   }
 
   const totalSecs = ((performance.now() - startedAt) / 1000).toFixed(2);

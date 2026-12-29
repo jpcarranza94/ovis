@@ -4,19 +4,18 @@
  * before each connection. herdr's session `<name>` and herdr-core's session `<name>` are one session (coreSessionOf).
  */
 import type { LocalHerdrSession, LocalSession, Machine } from "../../../../packages/protocol/machines.ts";
-import { APP_SESSION } from "../../../../packages/hc/app-session.ts";
 import { runningCoreSessions, sessionSocket } from "../../../../packages/hc/core-socket.ts";
 import { sameSocket } from "../../../../packages/hc/test-session.ts";
 import { sessionCoreStatus, startSessionBridge } from "../../herdr-core/machine-bridge.ts";
 import { heldCoreEndpoint, herdrSocketBeforeCore } from "../../herdr-core/runtime.ts";
-import { chosenHerdrSocketStatus, discoverHerdrSessions, herdrSessionSocket, testHerdrSession, validHerdrSocket } from "../../herdr-host/herdr-discovery.ts";
+import { chosenHerdrSocketStatus, discoverPinnableHerdrSessions, herdrSessionSocket, testHerdrSession, validHerdrSocket } from "../../herdr-host/herdr-discovery.ts";
 import { herdrSocketPath } from "../../herdr/channel.ts";
 import { coreSessionOf, LocalSessionError, type LocalSessions } from "./machines-parts.ts";
 
 /** This PC's own: discovery, the core's lock, and what this server serves. */
 export function localSessions(stateDir: string): LocalSessions {
   return {
-    start: (pc, signal) => startSessionBridge(pc, stateDir, signal), status: (socket) => chosenHerdrSocketStatus(socket), find: () => discoverHerdrSessions(),
+    start: (pc, signal) => startSessionBridge(pc, stateDir, signal), status: (socket) => chosenHerdrSocketStatus(socket), find: async () => (await discoverPinnableHerdrSessions()).sessions,
     cores: () => runningCoreSessions(), coreSocket: (session) => sessionSocket(session), coreStatus: (socket) => sessionCoreStatus(socket), herdrSocket: (session) => herdrSessionSocket(session),
     // a server holding a core serves herdr-core: HERDR_SOCKET names its adapter, so the herdr it was started for is named
     served: () => {
@@ -44,8 +43,8 @@ export async function listLocalSessions(sessions: LocalSessions, pcAt: (socket: 
   const [found, cores] = await Promise.all([sessions.find(), sessions.cores()]);
   const rows = new Map<string, LocalHerdrSession>();
   for (const row of found) if (!rows.has(coreSessionOf(row.session))) rows.set(coreSessionOf(row.session), { ...row, runtime: "herdr" });
-  // the desktop app's own core and this app's test sessions are no one's to add
-  for (const name of cores.filter((core) => core !== APP_SESSION && !testHerdrSession(core))) {
+  // this app's test sessions are no one's to add
+  for (const name of cores.filter((core) => !testHerdrSession(core))) {
     const row = rows.get(name);
     if (row) { row.runtime = "herdr-core"; continue; }
     const session = name === "default" ? undefined : name;

@@ -23,6 +23,7 @@ export const HERDR_PROTOCOL = 22;
 export const OTHER_WORKSPACE_ID = HC_OTHER_WORKSPACE_ID;
 export const LAYOUT_DOC = "herdr-app";
 /** The labels the Herdr app groups its terminals by (herdr-app apps/web/src/window.rs): a terminal it has not placed is adopted there. */
+export const OTHER_LABEL = "ovis.other";
 export const SPACE_LABEL = "herdr.space";
 export const TAB_LABEL = "herdr.tab";
 /** The names a person gave a workspace or tab Ovis made: names live in the app's document, which Ovis never writes. */
@@ -244,7 +245,7 @@ const nameKey = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{
 /**
  * The Herdr app names a tab after its program until someone names it, and such a tab shows its agent's
  * session title (herdr-app defaults/mods/tabs/main.js): no name of its own here either. The app's program
- * names are its own ("Copilot", "oh-my-pi"), so the agent's id and catalog name are read without case
+ * names are its own ("Droid", "oh-my-pi"), so the agent's id and catalog name are read without case
  * or punctuation. Only the app's names: one given through Ovis (`ovis.tab`) is a name someone gave, an
  * agent's name typed as one included. As in the app, only the tab's first agent counts, known as a pane's is.
  */
@@ -354,7 +355,7 @@ function groups(terminals: readonly HcTerminal[], layout: unknown, host: CoreHos
     moved = false;
     const still: HcTerminal[] = [];
     for (const terminal of waiting) {
-      const home = terminal.parent ? tabOf.get(terminal.parent) : undefined;
+      const home = terminal.parent && terminal.labels?.[OTHER_LABEL] !== "1" ? tabOf.get(terminal.parent) : undefined;
       if (!home) { still.push(terminal); continue; }
       let tabId = `${home.group.id}:${terminal.address}`;
       for (let n = 2; ids.has(tabId); n++) tabId = `${home.group.id}:${terminal.address}:${n}`;

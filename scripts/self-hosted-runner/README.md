@@ -39,7 +39,7 @@ Self-hosted jobs use the image's tools instead of downloading them. Rebuild with
 Self-hosted jobs never download Bun: `scripts/ci-preinstalled-tools.sh` refuses a job whose setup-ci `bun-version` the image lacks. The image's own Bun is `BUN_VERSION`; `BUN_MORE_VERSIONS` lists other releases (`<version>:<SHA-256 of bun-linux-x64.zip>`, from the release's `SHASUMS256.txt`) under `/opt/bun/<version>`, and the script puts the one a job asks for first on its `PATH`. The script runs from the job's own checkout, and a revision older than this selector (a release tag up to v0.5.17, a pull request not updated since) checks the image's own Bun only. So the image's own Bun changes last, and a bump goes in three merges:
 
 1. Add the new release to `BUN_MORE_VERSIONS` and merge it. Wait until every runner carries it: run the check below on every host that takes Linux jobs, and replace a listener that still runs an older image ("Which runners update their image by themselves" under [Playwright bump](#playwright-bump)).
-2. Move the checkout's pins to the new release: setup-ci's default and each workflow's `bun-version`, `packageManager` in `package.json`, the `- Bun X.Y.Z` line of `CONTRIBUTING.md` (`scripts/guards/toolchain.guard.ts` checks these agree), `@types/bun` when the major.minor moves, the desktop app's `apps/desktop/scripts/runtimes.ts` and `THIRD_PARTY_NOTICES.md`, `install.ps1` with the version `scripts/windows-install.test.ps1` expects, and `hook-test.Dockerfile`. `BUN_VERSION` stays the old release.
+2. Move the checkout's pins to the new release: setup-ci's default and each workflow's `bun-version`, `packageManager` in `package.json`, the `- Bun X.Y.Z` line of `CONTRIBUTING.md` (`scripts/guards/toolchain.guard.ts` checks these agree), `@types/bun` when the major.minor moves, `install.ps1` with the version `scripts/windows-install.test.ps1` expects, and `hook-test.Dockerfile`. `BUN_VERSION` stays the old release.
 3. Make the new release `BUN_VERSION` (and `BUN_SHA256`) and drop it and the old one from `BUN_MORE_VERSIONS` only once no queued or running job, open pull request or supported release tag asks for the old release or predates this selector. A full re-run within GitHub's 30-day window checks out the run's own revision, as under [Playwright bump](#playwright-bump).
 
 Every line must print the new version:
@@ -157,7 +157,7 @@ The herdr-core live contract runs against the hc Ovis ships: its version and arc
 | --- | --- | --- |
 | `CHECK_HOST_MAX_RUNS` | `CHECK_MAX_RUNS` (1 to 12) | herdr-backed lanes of every runner of the host |
 | `CHECK_HOST_TEST_SHARDS` | `HERDR_TEST_SHARDS` | Integration tests |
-| `CHECK_HOST_BROWSER_WORKERS` | `BROWSER_WORKERS` | both browser jobs (capped at their script count) |
+| `CHECK_HOST_BROWSER_WORKERS` | nothing any more | accepted, so that a host's file that still has it stays valid |
 | `CHECK_HOST_UNIT_WORKERS` | `UNIT_TEST_WORKERS` | Fast checks |
 
 - Every runner of a host must read the same file, since they share the slots. Keep it outside this directory (`~/.config/ovis-ci-runner/host.env`), so copying the directory again leaves it alone.

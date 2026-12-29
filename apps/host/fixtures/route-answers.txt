@@ -50,11 +50,6 @@ account/relay-account  POST
   wrong  GET: 404 not_found "Unknown account action" | HEAD PUT PATCH DELETE OPTIONS: 405 method_not_allowed "use POST"
   beside 1 8 8 2 2 2 1 1 1 8 8 2 9 8 8
 
-account/ssh-add  POST
-  lists  pc=no local=no held=80 slow=no watch=owner_only/read/read hub=read panel=no
-  wrong  GET: 404 not_found "Unknown account action" | HEAD PUT PATCH DELETE OPTIONS: 405 method_not_allowed "use POST"
-  beside 1 8 8 2 2 2 1 1 1 8 8 2 9 8 8
-
 account/status  GET
   lists  pc=api local=no held=80 slow=no watch=read/read/read hub=read_only panel=no
   hub    owner guest: sent 75s
@@ -108,99 +103,70 @@ agents/models  GET
   wrong  405 method_not_allowed "Use GET." allow=GET
   beside 14 15 15 12 2 2 14 14 14 15 15 2 17 17 15
 
-alerts/webhook  GET PUT DELETE
-  wrong  HEAD: 400 method_not_allowed "HEAD is not supported on <path>" | POST: 400 method_not_allowed "POST is not supported on <path>" | PATCH: 400 method_not_allowed "PATCH is not supported on <path>" | OPTIONS: 400 method_not_allowed "OPTIONS is not supported on <path>"
-  beside 1 2 2 2 2 2 1 1 1 2 2 2 4 5 2
-
-alerts/webhook/test  POST
-  wrong  GET: 400 method_not_allowed "GET is not supported on <path>" | HEAD: 400 method_not_allowed "HEAD is not supported on <path>" | PUT: 400 method_not_allowed "PUT is not supported on <path>" | PATCH: 400 method_not_allowed "PATCH is not supported on <path>" | DELETE: 400 method_not_allowed "DELETE is not supported on <path>" | OPTIONS: 400 method_not_allowed "OPTIONS is not supported on <path>"
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 18 19 2
-
-asks  GET
-  lists  pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read_only panel=no
-  hub    watch: GET HEAD OPTIONS: 403 read_only | POST PUT PATCH DELETE: 403 forbidden
-  wrong  400 method_not_allowed "use GET"
-  beside 1 2 2 1 2 2 1 1 1 3 3 2 4 5 2
-
-asks/answer  POST
-  wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 20 2 2 1 1 1 2 2 2 21 22 2
-
-asks/create  POST
-  wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 20 2 2 1 1 1 2 2 2 21 22 2
-
-asks/send  POST
-  wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 20 2 2 1 1 1 2 2 2 21 22 2
-
-asks/withdraw  POST
-  wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 20 2 2 1 1 1 2 2 2 21 22 2
-
 audit  GET
   wrong  405 method_not_allowed "use GET"
   beside 1 2 2 1 2 2 1 1 1 3 3 2 4 5 2
 
 auth  POST DELETE
   wrong  400 method_not_allowed "use POST or DELETE"
-  beside 1 2 2 1 2 2 1 1 1 3 3 2 23 3 2
-
-bridge  *
-  beside 1 2 2 1 2 2 1 1 1 3 3 2 4 5 2
+  beside 1 2 2 1 2 2 1 1 1 3 3 2 18 3 2
 
 browser-panels  GET POST
   lists  pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET: browser-panels | HEAD POST PUT PATCH DELETE OPTIONS: refused)
   hub    owner guest watch: GET: sent 75s | HEAD POST PUT PATCH DELETE OPTIONS: 405 method_not_allowed
   wrong  405 method_not_allowed "Use GET or POST"
-  beside 1 1 2 1 2 2 1 1 1 3 3 2 24 24 2
+  beside 1 1 2 1 2 2 1 1 1 3 3 2 19 19 2
 
 browser-panels/:panel_id  GET DELETE
   lists  pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET DELETE: browser-panels/:id | HEAD POST PUT PATCH OPTIONS: refused)
   hub    owner guest: GET DELETE: sent 75s | HEAD POST PUT PATCH OPTIONS: 405 method_not_allowed
   hub    watch: GET: sent 75s | HEAD POST PUT PATCH OPTIONS: 405 method_not_allowed | DELETE: 403 read_only
   wrong  405 method_not_allowed "Use GET or DELETE"
-  beside 1 1 25 26 2 2 1 1 1 1 1 2 27 27 1
+  beside 1 1 20 21 2 2 1 1 1 1 1 2 22 22 1
 
 browser-panels/:panel_id/control  GET POST DELETE
   lists  pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET: browser-panels/:id/control as a control | HEAD POST PUT PATCH DELETE OPTIONS: refused)
   hub    owner guest watch: GET: sent 75s | HEAD POST PUT PATCH DELETE OPTIONS: 405 method_not_allowed
   wrong  405 method_not_allowed "Use GET, POST or DELETE"
-  beside 1 1 1 25 2 2 1 1 1 1 1 2 27 27 1
+  beside 1 1 1 20 2 2 1 1 1 1 1 2 22 22 1
 
 browser-panels/:panel_id/control/act  POST
   wrong  405 method_not_allowed "Use POST"
-  beside 1 1 1 28 2 2 1 1 1 1 1 2 29 30 1
+  beside 1 1 1 23 2 2 1 1 1 1 1 2 24 25 1
 
 browser-panels/:panel_id/control/hand-back  POST
   lists  pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET HEAD PUT PATCH DELETE OPTIONS: refused | POST: browser-panels/:id/control/hand-back by a person)
   hub    owner guest: GET HEAD PUT PATCH DELETE OPTIONS: 405 method_not_allowed | POST: sent 75s
   hub    watch: GET HEAD PUT PATCH DELETE OPTIONS: 405 method_not_allowed | POST: 403 read_only
   wrong  405 method_not_allowed "Use POST"
-  beside 1 1 1 28 2 2 1 1 1 1 1 2 31 31 1
+  beside 1 1 1 23 2 2 1 1 1 1 1 2 26 26 1
+
+browser-panels/:panel_id/control/hand-over  POST
+  wrong  405 method_not_allowed "Use POST"
+  beside 1 1 1 23 2 2 1 1 1 1 1 2 24 25 1
 
 browser-panels/:panel_id/control/input  POST
   lists  pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET HEAD PUT PATCH DELETE OPTIONS: refused | POST: browser-panels/:id/control/input by a person)
   hub    owner guest: GET HEAD PUT PATCH DELETE OPTIONS: 405 method_not_allowed | POST: sent 75s
   hub    watch: GET HEAD PUT PATCH DELETE OPTIONS: 405 method_not_allowed | POST: 403 read_only
   wrong  405 method_not_allowed "Use POST"
-  beside 1 1 1 28 2 2 1 1 1 1 1 2 31 31 1
+  beside 1 1 1 23 2 2 1 1 1 1 1 2 26 26 1
 
 browser-panels/:panel_id/display  POST
   wrong  405 method_not_allowed "Use POST"
-  beside 1 1 1 25 2 2 1 1 1 1 1 2 29 30 1
+  beside 1 1 1 20 2 2 1 1 1 1 1 2 24 25 1
 
 cliproxy  GET PUT DELETE
   wrong  405 method_not_allowed "Unknown Hub operation"
-  beside 1 32 2 1 2 2 1 1 1 3 3 2 4 5 2
+  beside 1 27 2 1 2 2 1 1 1 3 3 2 4 5 2
 
 cliproxy/callback  POST
   wrong  405 method_not_allowed "Unknown Hub operation"
-  beside 1 32 32 5 2 2 1 1 1 32 32 2 33 32 32
+  beside 1 27 27 5 2 2 1 1 1 27 27 2 28 27 27
 
 cliproxy/login  GET POST DELETE
   wrong  405 method_not_allowed "Unknown Hub operation"
-  beside 1 32 32 5 2 2 1 1 1 32 32 2 4 5 32
+  beside 1 27 27 5 2 2 1 1 1 27 27 2 4 5 27
 
 commands/artifact  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
@@ -221,118 +187,121 @@ commands/jobs  POST
   hub    owner: sent 165s
   hub    guest watch: 403 owner_only
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 2 2 2 1 1 1 2 2 2 34 34 2
+  beside 1 2 2 2 2 2 1 1 1 2 2 2 29 29 2
 
 commands/worker  POST
   lists  pc=api local=yes held=180 slow=yes watch=read/read/read hub=read panel=no
   hub    owner: sent 165s
   hub    guest watch: 403 owner_only
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 2 2 2 1 1 1 2 2 2 34 34 2
+  beside 1 2 2 2 2 2 1 1 1 2 2 2 29 29 2
 
 connection-diagnostics  POST
   wrong  405 method_not_allowed "use POST" allow=POST
-  beside 1 2 2 1 2 2 1 1 1 3 3 2 35 36 2
+  beside 1 2 2 1 2 2 1 1 1 3 3 2 30 31 2
 
 delegations  GET
   lists  pc=api local=yes held=180 slow=yes watch=read/read/read hub=read panel=no
   hub    owner guest: sent 165s
   hub    watch: GET HEAD OPTIONS: sent 165s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"
-  beside 1 2 2 1 2 2 1 1 1 3 3 2 37 37 2
+  beside 1 2 2 1 2 2 1 1 1 3 3 2 32 32 2
 
 delegations/cancel  POST
   lists  pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest watch: 409 delegation_remote_unsupported
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 38 2 2 1 1 1 2 2 2 39 39 2
+  beside 1 2 2 33 2 2 1 1 1 2 2 2 34 34 2
 
 delegations/create  POST
   lists  pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest watch: 409 delegation_remote_unsupported
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 38 2 2 1 1 1 2 2 2 39 39 2
+  beside 1 2 2 33 2 2 1 1 1 2 2 2 34 34 2
 
 devices  GET
   wrong  400 method_not_allowed "use GET"
-  beside 1 40 2 1 2 2 1 1 1 3 3 2 4 5 2
+  beside 1 35 2 1 2 2 1 1 1 3 3 2 4 5 2
 
 devices/:device_id  PATCH DELETE
   wrong  400 method_not_allowed "use PATCH or DELETE"
-  beside 1 40 40 5 2 2 1 1 1 40 40 2 41 42 40
+  beside 1 35 35 5 2 2 1 1 1 35 35 2 36 37 35
 
 devices/joins/seen  POST
   wrong  400 method_not_allowed "use POST"
-  beside 1 40 40 40 2 2 1 1 1 40 40 2 21 22 40
+  beside 1 35 35 35 2 2 1 1 1 35 35 2 38 39 35
 
 devices/pair  POST
   wrong  400 method_not_allowed "use POST"
-  beside 1 40 40 5 2 2 1 1 1 40 40 2 21 22 40
+  beside 1 35 35 5 2 2 1 1 1 35 35 2 38 39 35
 
 devices/pair/cancel  POST
   wrong  400 method_not_allowed "use POST"
-  beside 1 40 40 22 2 2 1 1 1 40 40 2 21 22 40
+  beside 1 35 35 39 2 2 1 1 1 35 35 2 38 39 35
 
 devices/pair/start  POST
   wrong  400 method_not_allowed "use POST"
-  beside 1 40 40 22 2 2 1 1 1 40 40 2 21 22 40
+  beside 1 35 35 39 2 2 1 1 1 35 35 2 38 39 35
 
 devices/revoke-all  POST
   wrong  400 method_not_allowed "use POST"
-  beside 1 40 40 5 2 2 1 1 1 40 40 2 21 22 40
+  beside 1 35 35 5 2 2 1 1 1 35 35 2 38 39 35
 
 devices/tailnet-nodes  GET
   wrong  405 method_not_allowed "use GET"
-  beside 1 43 40 5 2 2 1 1 1 40 40 2 4 5 40
+  beside 1 40 35 5 2 2 1 1 1 35 35 2 4 5 35
 
 devices/tailnet-nodes/answer  POST
   wrong  405 method_not_allowed "use POST"
-  beside 1 43 43 5 2 2 1 1 1 43 43 2 6 7 43
+  beside 1 40 40 5 2 2 1 1 1 40 40 2 6 7 40
 
 devices/tailnet-nodes/block  POST
   wrong  405 method_not_allowed "use POST"
-  beside 1 43 43 5 2 2 1 1 1 43 43 2 6 7 43
+  beside 1 40 40 5 2 2 1 1 1 40 40 2 6 7 40
+
+extension  *
+  beside 1 2 2 1 2 2 1 1 1 3 3 2 4 5 2
 
 fonts  GET HEAD
   wrong  405 method_not_allowed "GET only"
-  beside 1 44 2 1 2 2 1 1 1 3 3 2 4 5 2
+  beside 1 41 2 1 2 2 1 1 1 3 3 2 4 5 2
 
 fonts/:file  GET HEAD
   wrong  405 method_not_allowed "GET only"
-  beside 1 44 44 5 2 2 1 1 1 44 44 2 45 44 44
+  beside 1 41 41 5 2 2 1 1 1 41 41 2 42 41 41
 
 fs/favicon  GET HEAD
   lists  pc=api local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"
-  beside 46 47 47 2 2 2 1 1 46 47 47 2 48 48 47
+  beside 43 44 44 2 2 2 1 1 43 44 44 2 45 45 44
 
 fs/file  GET HEAD
   lists  pc=api local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent unlimited
   hub    watch: GET HEAD OPTIONS: sent unlimited | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"
-  beside 46 47 47 2 2 2 1 1 46 47 47 2 49 49 47
+  beside 43 44 44 2 2 2 1 1 43 44 44 2 46 46 44
 
 fs/page-media/:media_id  GET HEAD
   lists  pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   wrong  400 method_not_allowed "use GET"
-  beside 46 50 50 47 2 2 1 1 46 50 50 2 51 50 50
+  beside 43 47 47 44 2 2 1 1 43 47 47 2 48 47 47
 
 fs/stat  GET HEAD
   lists  pc=api local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"
-  beside 46 47 47 2 2 2 1 1 46 47 47 2 48 48 47
+  beside 43 44 44 2 2 2 1 1 43 44 44 2 45 45 44
 
 fs/text  GET PUT
   lists  pc=api local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET or PUT"
-  beside 46 47 47 2 2 2 1 1 46 47 47 2 48 48 47
+  beside 43 44 44 2 2 2 1 1 43 44 44 2 45 45 44
 
 ghostty-config  GET
   wrong  400 method_not_allowed "use GET"
@@ -365,75 +334,43 @@ layout/ratio  POST
 
 machines  GET
   wrong  404 not_found "Unknown PC endpoint"
-  beside 1 52 2 1 2 2 1 1 1 3 3 2 4 5 2
+  beside 1 49 2 1 2 2 1 1 1 3 3 2 4 5 2
 
 machines/:machine_id  PATCH DELETE
   wrong  404 not_found "Unknown PC endpoint"
-  beside 1 52 52 5 2 2 1 1 1 52 52 2 53 52 52
-
-machines/:machine_id/forward  POST
-  wrong  405 method_not_allowed "Use POST"
-  beside 1 52 52 52 2 2 1 1 1 52 52 2 29 30 52
+  beside 1 49 49 5 2 2 1 1 1 49 49 2 50 49 49
 
 machines/:machine_id/update  POST DELETE
   wrong  405 method_not_allowed "Use POST or DELETE"
-  beside 1 52 52 52 2 2 1 1 1 52 52 2 54 55 52
-
-machines/:machine_id/update-bridge  POST
-  wrong  404 not_found "Unknown PC endpoint"
-  beside 1 52 52 52 2 2 1 1 1 52 52 2 53 52 52
+  beside 1 49 49 49 2 2 1 1 1 49 49 2 51 52 49
 
 machines/address  POST
   wrong  GET HEAD PUT OPTIONS: 404 not_found "Unknown PC endpoint" | PATCH DELETE: 400 machine_request_failed "PC not found"
-  beside 1 52 52 5 2 2 1 1 1 52 52 2 53 52 52
+  beside 1 49 49 5 2 2 1 1 1 49 49 2 50 49 49
 
 machines/events  GET
   wrong  HEAD POST PUT OPTIONS: 404 not_found "Unknown PC endpoint" | PATCH DELETE: 400 machine_request_failed "PC not found"
-  beside 1 52 52 5 2 2 1 1 1 52 52 2 4 5 52
-
-machines/install  POST
-  wrong  405 method_not_allowed "Use POST"
-  beside 1 56 52 5 2 2 1 1 1 52 52 2 29 30 52
-
-machines/install/:job_id  GET DELETE
-  wrong  405 method_not_allowed "Use GET or DELETE"
-  beside 1 52 56 30 2 2 1 1 1 56 56 2 57 56 56
+  beside 1 49 49 5 2 2 1 1 1 49 49 2 4 5 49
 
 machines/legacy-relay  GET DELETE
   wrong  405 method_not_allowed "Use GET or DELETE"
-  beside 1 58 52 5 2 2 1 1 1 52 52 2 4 5 52
+  beside 1 53 49 5 2 2 1 1 1 49 49 2 4 5 49
 
 machines/legacy-relay/:id  DELETE
   wrong  405 method_not_allowed "Use GET or DELETE"
-  beside 1 52 58 5 2 2 1 1 1 58 58 2 59 58 58
+  beside 1 49 53 5 2 2 1 1 1 53 53 2 54 53 53
 
 machines/local-sessions  GET POST
   wrong  405 method_not_allowed "Use GET or POST"
-  beside 1 52 52 5 2 2 1 1 1 52 52 2 4 5 52
+  beside 1 49 49 5 2 2 1 1 1 49 49 2 4 5 49
 
-machines/runtime/move-all  POST
-  wrong  405 method_not_allowed "Use POST"
-  beside 1 52 52 52 2 2 1 1 1 52 52 2 29 30 52
-
-machines/settings  GET PATCH
-  wrong  405 method_not_allowed "Use GET or PATCH"
-  beside 1 52 52 5 2 2 1 1 1 52 52 2 4 5 52
-
-machines/setup  POST
-  wrong  GET HEAD PUT OPTIONS: 404 not_found "Unknown PC endpoint" | PATCH DELETE: 400 machine_request_failed "PC not found"
-  beside 1 60 52 5 2 2 1 1 1 52 52 2 53 52 52
-
-machines/setup/:job_id  GET POST DELETE
-  wrong  404 job_not_found "Setup job not found"
-  beside 1 52 60 52 2 2 1 1 1 60 60 2 61 60 60
+machines/settings  GET
+  wrong  405 method_not_allowed "Use GET"
+  beside 1 49 49 5 2 2 1 1 1 49 49 2 4 5 49
 
 machines/ssh-candidates  GET
   wrong  405 method_not_allowed "Use GET"
-  beside 1 52 52 5 2 2 1 1 1 52 52 2 4 5 52
-
-machines/update-all  POST
-  wrong  405 method_not_allowed "Use POST"
-  beside 1 52 52 5 2 2 1 1 1 52 52 2 29 30 52
+  beside 1 49 49 5 2 2 1 1 1 49 49 2 4 5 49
 
 native-tasks  GET
   lists  pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read_only panel=no
@@ -443,19 +380,19 @@ native-tasks  GET
 
 native-tasks/assign  POST
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 20 2 2 1 1 1 2 2 2 21 22 2
+  beside 1 2 2 55 2 2 1 1 1 2 2 2 38 39 2
 
 native-tasks/cancel  POST
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 20 2 2 1 1 1 2 2 2 21 22 2
+  beside 1 2 2 55 2 2 1 1 1 2 2 2 38 39 2
 
 native-tasks/report  POST
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 20 2 2 1 1 1 2 2 2 21 22 2
+  beside 1 2 2 55 2 2 1 1 1 2 2 2 38 39 2
 
 native-tasks/start  POST
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 20 2 2 1 1 1 2 2 2 21 22 2
+  beside 1 2 2 55 2 2 1 1 1 2 2 2 38 39 2
 
 pane/artifacts  GET
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
@@ -483,14 +420,14 @@ pane/clear  POST
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/close  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/commands  GET
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read_only panel=no
@@ -543,35 +480,35 @@ pane/find  POST
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/focus  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/image  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/input  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/keys  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/model  GET POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
@@ -585,7 +522,7 @@ pane/move  POST
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/omo-tasks  GET
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
@@ -613,7 +550,7 @@ pane/prompt/answer  POST
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "POST is required."
-  beside 14 15 15 12 2 2 1 1 14 15 15 2 63 63 15
+  beside 14 15 15 12 2 2 1 1 14 15 15 2 57 57 15
 
 pane/read  GET
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
@@ -627,14 +564,14 @@ pane/rename  POST
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/resize  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/scroll  GET POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
@@ -654,42 +591,35 @@ pane/side-question  POST
   hub    owner guest: sent 165s
   hub    watch: GET HEAD OPTIONS: sent 165s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 64 64 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 58 58 15
 
 pane/side-question/close  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 65 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 59 2 2 1 1 14 15 15 2 56 56 15
 
 pane/split  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
-
-pane/summary  GET
-  lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
-  hub    owner guest: sent 75s
-  hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
-  wrong  400 method_not_allowed "use GET"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 17 17 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/swap  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pane/zoom  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 pc-links  GET
   wrong  400 method_not_allowed "use GET"
@@ -709,22 +639,6 @@ plugins/actions  GET
   wrong  400 method_not_allowed "use GET"
   beside 1 2 2 2 2 2 1 1 1 2 2 2 11 11 2
 
-portal  GET
-  wrong  405 method_not_allowed "Use GET <path>, or POST <path>/start, /stop or /invite"
-  beside 1 66 2 1 2 2 1 1 1 3 3 2 4 5 2
-
-portal/invite  POST
-  wrong  405 method_not_allowed "Use GET /api/portal, or POST /api/portal/start, /stop or /invite"
-  beside 1 66 66 5 2 2 1 1 1 66 66 2 67 66 66
-
-portal/start  POST
-  wrong  405 method_not_allowed "Use GET /api/portal, or POST <path>, /stop or /invite"
-  beside 1 66 66 5 2 2 1 1 1 66 66 2 68 69 66
-
-portal/stop  POST
-  wrong  405 method_not_allowed "Use GET /api/portal, or POST /api/portal/start, /stop or /invite"
-  beside 1 66 66 5 2 2 1 1 1 66 66 2 67 66 66
-
 preferences  GET PUT
   wrong  405 method_not_allowed "Use GET or PUT <path>"
   beside 1 2 2 1 2 2 1 1 1 3 3 2 4 5 2
@@ -735,54 +649,54 @@ push  GET
 
 push/status  POST
   wrong  GET: 400 method_not_allowed "GET is not supported on <path>" | HEAD: 400 method_not_allowed "HEAD is not supported on <path>" | PUT: 400 method_not_allowed "PUT is not supported on <path>" | PATCH: 400 method_not_allowed "PATCH is not supported on <path>" | DELETE: 400 method_not_allowed "DELETE is not supported on <path>" | OPTIONS: 400 method_not_allowed "OPTIONS is not supported on <path>"
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 18 19 2
+  beside 1 2 2 5 2 2 1 1 1 2 2 2 60 61 2
 
 push/subscribe  POST DELETE
   wrong  GET: 400 method_not_allowed "GET is not supported on <path>" | HEAD: 400 method_not_allowed "HEAD is not supported on <path>" | PUT: 400 method_not_allowed "PUT is not supported on <path>" | PATCH: 400 method_not_allowed "PATCH is not supported on <path>" | OPTIONS: 400 method_not_allowed "OPTIONS is not supported on <path>"
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 18 19 2
+  beside 1 2 2 5 2 2 1 1 1 2 2 2 60 61 2
 
 push/test  POST
   wrong  GET: 400 method_not_allowed "GET is not supported on <path>" | HEAD: 400 method_not_allowed "HEAD is not supported on <path>" | PUT: 400 method_not_allowed "PUT is not supported on <path>" | PATCH: 400 method_not_allowed "PATCH is not supported on <path>" | DELETE: 400 method_not_allowed "DELETE is not supported on <path>" | OPTIONS: 400 method_not_allowed "OPTIONS is not supported on <path>"
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 18 19 2
+  beside 1 2 2 5 2 2 1 1 1 2 2 2 60 61 2
 
 relay  GET
   wrong  HEAD PUT PATCH DELETE OPTIONS: 405 method_not_allowed "Use GET for status and POST for relay actions." | POST: 405 method_not_allowed "Unknown relay action."
-  beside 1 70 2 1 2 2 1 1 1 3 3 2 4 5 2
+  beside 1 62 2 1 2 2 1 1 1 3 3 2 4 5 2
 
 relay/direct  POST
   wrong  405 method_not_allowed "Use GET for status and POST for relay actions."
-  beside 1 70 70 5 2 2 1 1 1 70 70 2 71 70 70
+  beside 1 62 62 5 2 2 1 1 1 62 62 2 63 62 62
 
 relay/offer  POST
   wrong  405 method_not_allowed "Use GET for status and POST for relay actions."
-  beside 1 70 70 5 2 2 1 1 1 70 70 2 71 70 70
+  beside 1 62 62 5 2 2 1 1 1 62 62 2 63 62 62
 
 relay/offer/keep  POST
   wrong  405 method_not_allowed "Use GET for status and POST for relay actions."
-  beside 1 70 70 70 2 2 1 1 1 70 70 2 71 70 70
+  beside 1 62 62 62 2 2 1 1 1 62 62 2 63 62 62
 
 relay/reset-identity  POST
   wrong  405 method_not_allowed "Use GET for status and POST for relay actions."
-  beside 1 70 70 5 2 2 1 1 1 70 70 2 71 70 70
+  beside 1 62 62 5 2 2 1 1 1 62 62 2 63 62 62
 
 relay/start  POST
   wrong  405 method_not_allowed "Use GET for status and POST for relay actions."
-  beside 1 70 70 5 2 2 1 1 1 70 70 2 71 70 70
+  beside 1 62 62 5 2 2 1 1 1 62 62 2 63 62 62
 
 relay/stop  POST
   wrong  405 method_not_allowed "Use GET for status and POST for relay actions."
-  beside 1 70 70 5 2 2 1 1 1 70 70 2 71 70 70
+  beside 1 62 62 5 2 2 1 1 1 62 62 2 63 62 62
 
 relay/usage  GET
   lists  pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  HEAD PUT PATCH DELETE OPTIONS: 405 method_not_allowed "Use GET for status and POST for relay actions." | POST: 405 method_not_allowed "Unknown relay action."
-  beside 1 70 70 5 2 2 1 1 1 70 70 2 11 11 70
+  beside 1 62 62 5 2 2 1 1 1 62 62 2 11 11 62
 
 runtime  POST
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 1 2 2 1 1 1 3 3 2 21 22 2
+  beside 1 2 2 1 2 2 1 1 1 3 3 2 38 39 2
 
 runtime/move  GET POST DELETE
   lists  pc=move local=no held=80 slow=no watch=read/read/read hub=read panel=no
@@ -790,11 +704,11 @@ runtime/move  GET POST DELETE
   hub    guest: 403 forbidden
   hub    watch: GET HEAD OPTIONS: 403 read_only | POST PUT PATCH DELETE: 403 forbidden
   wrong  409 runtime_locked "this server cannot switch its runtime"
-  beside 1 2 2 22 2 2 1 1 1 2 2 2 72 11 2
+  beside 1 2 2 39 2 2 1 1 1 2 2 2 64 11 2
 
 runtime/move-suggestion  GET POST
   wrong  400 method_not_allowed "use GET or POST"
-  beside 1 2 2 22 2 2 1 1 1 2 2 2 4 5 2
+  beside 1 2 2 39 2 2 1 1 1 2 2 2 4 5 2
 
 runtime/move/end-previous  POST
   lists  pc=move local=no held=80 slow=no watch=read/read/read hub=read panel=no
@@ -802,7 +716,7 @@ runtime/move/end-previous  POST
   hub    guest: 403 forbidden
   hub    watch: GET HEAD OPTIONS: 403 read_only | POST PUT PATCH DELETE: 403 forbidden
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 73 2 2 1 1 1 2 2 2 74 13 2
+  beside 1 2 2 65 2 2 1 1 1 2 2 2 66 13 2
 
 runtime/move/install  POST
   lists  pc=move local=no held=210 slow=yes watch=read/read/read hub=read panel=no
@@ -810,7 +724,7 @@ runtime/move/install  POST
   hub    guest: 403 forbidden
   hub    watch: GET HEAD OPTIONS: 403 read_only | POST PUT PATCH DELETE: 403 forbidden
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 73 2 2 1 1 1 2 2 2 74 75 2
+  beside 1 2 2 65 2 2 1 1 1 2 2 2 66 67 2
 
 runtime/move/reopen  POST
   lists  pc=move local=no held=80 slow=no watch=read/read/read hub=read panel=no
@@ -818,7 +732,7 @@ runtime/move/reopen  POST
   hub    guest: 403 forbidden
   hub    watch: GET HEAD OPTIONS: 403 read_only | POST PUT PATCH DELETE: 403 forbidden
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 73 2 2 1 1 1 2 2 2 74 13 2
+  beside 1 2 2 65 2 2 1 1 1 2 2 2 66 13 2
 
 runtime/move/stop  POST
   lists  pc=move local=no held=80 slow=no watch=read/read/read hub=read panel=no
@@ -826,7 +740,7 @@ runtime/move/stop  POST
   hub    guest: 403 forbidden
   hub    watch: GET HEAD OPTIONS: 403 read_only | POST PUT PATCH DELETE: 403 forbidden
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 73 2 2 1 1 1 2 2 2 74 13 2
+  beside 1 2 2 65 2 2 1 1 1 2 2 2 66 13 2
 
 runtime/move/stop-all  POST
   lists  pc=move local=no held=80 slow=no watch=read/read/read hub=read panel=no
@@ -834,7 +748,7 @@ runtime/move/stop-all  POST
   hub    guest: 403 forbidden
   hub    watch: GET HEAD OPTIONS: 403 read_only | POST PUT PATCH DELETE: 403 forbidden
   wrong  400 method_not_allowed "use POST"
-  beside 1 2 2 73 2 2 1 1 1 2 2 2 74 13 2
+  beside 1 2 2 65 2 2 1 1 1 2 2 2 66 13 2
 
 seen  GET POST
   wrong  405 method_not_allowed "Use GET or POST <path>"
@@ -864,14 +778,14 @@ sessions/resume  POST
   hub    owner guest: sent 165s
   hub    watch: GET HEAD OPTIONS: sent 165s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 15 2 2 14 14 14 15 15 2 64 64 15
+  beside 14 15 15 15 2 2 14 14 14 15 15 2 58 58 15
 
 sessions/stopped  GET POST
   lists  pc=api local=yes held=180 slow=yes watch=read/read/read hub=read panel=no
   hub    owner guest: sent 165s
   hub    watch: GET HEAD OPTIONS: sent 165s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET or POST"
-  beside 14 15 15 15 2 2 14 14 14 15 15 2 76 76 15
+  beside 14 15 15 15 2 2 14 14 14 15 15 2 68 68 15
 
 system  GET HEAD
   lists  pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=no
@@ -885,35 +799,35 @@ tab/close  POST
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 tab/create  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 tab/move  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 tab/move-to-workspace  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 tab/rename  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 telemetry  GET POST
   wrong  404 not_found "This server sends no telemetry"
@@ -921,27 +835,27 @@ telemetry  GET POST
 
 updates  GET
   wrong  405 method_not_allowed "Use GET <path>, <path>/notes or <path>/installed, or POST <path>/check, /install or /cancel"
-  beside 1 77 2 1 2 2 1 1 1 3 3 2 4 5 2
+  beside 1 69 2 1 2 2 1 1 1 3 3 2 4 5 2
 
 updates/cancel  POST
   wrong  405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
-  beside 1 77 77 5 2 2 1 1 1 77 77 2 78 77 77
+  beside 1 69 69 5 2 2 1 1 1 69 69 2 70 69 69
 
 updates/check  POST
   wrong  405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST <path>, /install or /cancel"
-  beside 1 77 77 5 2 2 1 1 1 77 77 2 79 80 77
+  beside 1 69 69 5 2 2 1 1 1 69 69 2 71 72 69
 
 updates/install  POST
   wrong  405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>ed, or POST /api/updates/check, /install or /cancel"
-  beside 1 77 77 5 2 2 1 1 1 77 77 2 81 82 77
+  beside 1 69 69 5 2 2 1 1 1 69 69 2 73 74 69
 
 updates/installed  GET
   wrong  405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>, or POST /api/updates/check, /install or /cancel"
-  beside 1 77 77 5 2 2 1 1 1 77 77 2 4 5 77
+  beside 1 69 69 5 2 2 1 1 1 69 69 2 4 5 69
 
 updates/notes  GET
   wrong  405 method_not_allowed "Use GET /api/updates, <path> or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
-  beside 1 77 77 5 2 2 1 1 1 77 77 2 4 5 77
+  beside 1 69 69 5 2 2 1 1 1 69 69 2 4 5 69
 
 usage  GET
   wrong  405 method_not_allowed "Use GET <path>" allow=GET
@@ -949,7 +863,7 @@ usage  GET
 
 usage/accounts  POST DELETE
   wrong  405 method_not_allowed "Use DELETE or POST <path>" allow=DELETE, POST
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 83 84 2
+  beside 1 2 2 5 2 2 1 1 1 2 2 2 75 76 2
 
 usage/login  GET POST
   wrong  400 method_not_allowed "Use GET or POST"
@@ -957,19 +871,15 @@ usage/login  GET POST
 
 usage/login/cancel  POST
   wrong  400 method_not_allowed "Use POST"
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 85 86 2
+  beside 1 2 2 5 2 2 1 1 1 2 2 2 77 78 2
 
 usage/login/code  POST
   wrong  400 method_not_allowed "Use POST"
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 85 86 2
+  beside 1 2 2 5 2 2 1 1 1 2 2 2 77 78 2
 
 usage/login/prompt  GET
   wrong  400 method_not_allowed "Use GET"
   beside 1 2 2 5 2 2 1 1 1 2 2 2 4 5 2
-
-usage/peer  POST
-  wrong  405 method_not_allowed "Use POST <path>" allow=POST
-  beside 1 2 2 5 2 2 1 1 1 2 2 2 87 88 2
 
 usage/shared  GET
   lists  pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=no
@@ -985,59 +895,47 @@ usage/statusline  GET POST
   wrong  405 method_not_allowed "Use GET or POST <path>" allow=GET, POST
   beside 1 2 2 5 2 2 1 1 1 2 2 2 11 11 2
 
-voice  GET
-  wrong  405 method_not_allowed "Use GET <path>" allow=GET
-  beside 1 1 2 1 2 2 1 1 1 3 3 2 4 5 2
-
-voice/config  PUT
-  wrong  405 method_not_allowed "Use PUT <path>" allow=PUT
-  beside 1 1 1 5 2 2 1 1 1 1 1 2 89 90 1
-
-voice/transcribe  POST
-  wrong  405 method_not_allowed "Use POST <path>" allow=POST
-  beside 1 1 1 5 2 2 1 1 1 1 1 2 87 88 1
-
 workspace/clone  POST
   lists  pc=api local=yes held=180 slow=yes watch=read/read/read hub=read panel=no
   hub    owner guest: sent 165s
   hub    watch: GET HEAD OPTIONS: sent 165s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 64 64 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 58 58 15
 
 workspace/close  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 workspace/create  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 workspace/diff/file  GET
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"
-  beside 91 92 92 15 2 2 1 1 14 92 92 2 93 93 92
+  beside 79 80 80 15 2 2 1 1 14 80 80 2 81 81 80
 
 workspace/diff/files  GET
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"
-  beside 91 92 92 15 2 2 1 1 14 92 92 2 93 93 92
+  beside 79 80 80 15 2 2 1 1 14 80 80 2 81 81 80
 
 workspace/diff/refs  GET
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"
-  beside 91 92 92 15 2 2 1 1 14 92 92 2 93 93 92
+  beside 79 80 80 15 2 2 1 1 14 80 80 2 81 81 80
 
 workspace/directories  GET POST
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
@@ -1051,70 +949,49 @@ workspace/git-resolve  POST
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
-
-workspace/git/branches  GET
-  lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
-  hub    owner guest: sent 75s
-  hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
-  wrong  400 method_not_allowed "use GET"
-  beside 91 92 92 15 2 2 1 1 14 92 92 2 93 93 92
-
-workspace/git/log  GET
-  lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
-  hub    owner guest: sent 75s
-  hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
-  wrong  400 method_not_allowed "use GET"
-  beside 91 92 92 15 2 2 1 1 14 92 92 2 93 93 92
-
-workspace/git/show  GET
-  lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
-  hub    owner guest: sent 75s
-  hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
-  wrong  400 method_not_allowed "use GET"
-  beside 91 92 92 15 2 2 1 1 14 92 92 2 93 93 92
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 workspace/github/sign-in  POST
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 91 92 92 15 2 2 1 1 14 92 92 2 94 94 92
+  beside 79 80 80 15 2 2 1 1 14 80 80 2 82 82 80
 
 workspace/github/status  GET
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"
-  beside 91 92 92 15 2 2 1 1 14 92 92 2 93 93 92
+  beside 79 80 80 15 2 2 1 1 14 80 80 2 81 81 80
 
 workspace/move  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 workspace/pr  GET
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"
-  beside 91 92 15 2 2 2 1 1 14 92 92 2 17 17 15
+  beside 79 80 15 2 2 2 1 1 14 80 80 2 17 17 15
 
 workspace/pr/log  GET
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use GET"
-  beside 91 92 92 95 2 2 1 1 14 92 92 2 93 93 92
+  beside 79 80 80 83 2 2 1 1 14 80 80 2 81 81 80
 
-workspace/pr/merge  POST
+workspace/pr/merge  GET POST
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
-  wrong  400 method_not_allowed "use POST"
-  beside 91 92 92 95 2 2 1 1 14 92 92 2 94 94 92
+  wrong  400 method_not_allowed "use GET or POST"
+  beside 79 80 80 83 2 2 1 1 14 80 80 2 81 81 80
 
 workspace/prs  GET
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
@@ -1128,19 +1005,14 @@ workspace/rename  POST
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 worktree/create  POST
   lists  pc=api local=yes held=180 slow=yes watch=read/read/read hub=read panel=no
   hub    owner guest: sent 165s
   hub    watch: GET HEAD OPTIONS: sent 165s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 64 64 15
-
-worktree/create-checked  POST
-  lists  pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no
-  wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 96 97 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 58 58 15
 
 worktree/inventory  GET
   lists  pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read_only panel=no
@@ -1161,19 +1033,14 @@ worktree/open  POST
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 worktree/remove  POST
   lists  pc=api local=yes held=80 slow=no watch=read/read/read hub=read panel=no
   hub    owner guest: sent 75s
   hub    watch: GET HEAD OPTIONS: sent 75s | POST PUT PATCH DELETE: 403 read_only
   wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 62 62 15
-
-worktree/remove-checked  POST
-  lists  pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no
-  wrong  400 method_not_allowed "use POST"
-  beside 14 15 15 2 2 2 1 1 14 15 15 2 96 97 15
+  beside 14 15 15 2 2 2 1 1 14 15 15 2 56 56 15
 
 No route has these paths:
 
@@ -1354,9 +1221,6 @@ No route has these paths:
 "runtime/move/other"
   GET    404 not_found "unknown endpoint <path>"
 
-"runtime/move-all"
-  GET    404 not_found "unknown endpoint <path>"
-
 "fleet"
   GET    404 not_found "unknown endpoint <path>"
 
@@ -1367,6 +1231,9 @@ No route has these paths:
   GET    404 not_found "unknown endpoint <path>"
 
 "account/unlock"
+  GET    404 not_found "unknown endpoint <path>"
+
+"usage/peer"
   GET    404 not_found "unknown endpoint <path>"
 
 "account/other"
@@ -1450,83 +1317,69 @@ The answers by their number:
   15 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "unknown endpoint <path>"
   16 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "use POST or DELETE"
   17 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET a route
-  18 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "GET is not supported on <path>"
-  19 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "GET is not supported on <path>"
-  20 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read_only panel=no | hub GET 404 not_found, POST 404 not_found | server GET a route
-  21 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "use POST"
-  22 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "use POST"
-  23 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "use POST or DELETE"
-  24 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s as the route, POST 405 method_not_allowed | server GET a route
-  25 pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET DELETE: browser-panels/:id | HEAD POST PUT PATCH OPTIONS: refused) | hub GET sent 75s, POST 405 method_not_allowed | server GET 404 browser_panel_closed "This browser panel is closed."
-  26 pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET: browser-panels | HEAD POST PUT PATCH DELETE OPTIONS: refused) | hub GET sent 75s, POST 405 method_not_allowed | server GET a route
-  27 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s as the route, POST 405 method_not_allowed | server GET 404 browser_panel_closed "This browser panel is closed."
-  28 pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET: browser-panels/:id/control as a control | HEAD POST PUT PATCH DELETE OPTIONS: refused) | hub GET sent 75s, POST 405 method_not_allowed | server GET 404 browser_panel_closed "This browser panel is closed."
-  29 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use POST"
-  30 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use POST"
-  31 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 405 method_not_allowed, POST sent 75s as the route | server GET 405 method_not_allowed "Use POST"
-  32 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Unknown Hub operation"
-  33 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Unknown Hub operation"
-  34 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 165s as the route, POST sent 165s as the route | server GET 400 method_not_allowed "use POST"
-  35 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "use POST" allow=POST
-  36 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "use POST" allow=POST
-  37 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 165s as the route, POST sent 165s as the route | server GET a route
-  38 pc=api local=yes held=180 slow=yes watch=read/read/read hub=read panel=no | hub GET sent 165s, POST sent 165s | server GET a route
-  39 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 409 delegation_remote_unsupported, POST 409 delegation_remote_unsupported | server GET 400 method_not_allowed "use POST"
-  40 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 invalid_device "no such device"
-  41 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "use PATCH or DELETE"
-  42 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "use PATCH or DELETE"
-  43 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "no such route"
-  44 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "no such font"
-  45 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 404 not_found "no such font"
-  46 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "not found"
-  47 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "unknown endpoint <path>"
-  48 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET a route
-  49 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent unlimited as the route, POST sent unlimited as the route | server GET a route
-  50 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "no such page media"
-  51 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 404 not_found "no such page media"
-  52 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "Unknown PC endpoint"
-  53 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 404 not_found "Unknown PC endpoint"
-  54 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use POST or DELETE"
-  55 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use POST or DELETE"
-  56 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 job_not_found "Install job not found"
-  57 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 404 job_not_found "Install job not found"
-  58 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET or DELETE"
-  59 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET or DELETE"
-  60 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 job_not_found "Setup job not found"
-  61 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 404 job_not_found "Setup job not found"
-  62 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET 400 method_not_allowed "use POST"
-  63 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET 400 method_not_allowed "POST is required."
-  64 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 165s as the route, POST sent 165s as the route | server GET 400 method_not_allowed "use POST"
-  65 pc=api local=yes held=180 slow=yes watch=read/read/read hub=read panel=no | hub GET sent 165s, POST sent 165s | server GET 400 method_not_allowed "use POST"
-  66 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/portal, or POST /api/portal/start, /stop or /invite"
-  67 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/portal, or POST /api/portal/start, /stop or /invite"
-  68 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/portal, or POST <path>, /stop or /invite"
-  69 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/portal, or POST <path>, /stop or /invite"
-  70 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET for status and POST for relay actions."
-  71 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET for status and POST for relay actions."
-  72 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 400 invalid_query, POST 403 forbidden | server GET a route
-  73 pc=move local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s, POST sent 75s | server GET a route
-  74 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 400 invalid_query, POST 403 forbidden | server GET 400 method_not_allowed "use POST"
-  75 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 200s as the route, POST sent 200s as the route | server GET 400 method_not_allowed "use POST"
-  76 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 165s as the route, POST sent 165s as the route | server GET a route
-  77 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
-  78 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
-  79 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST <path>, /install or /cancel"
-  80 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST <path>, /install or /cancel"
-  81 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>ed, or POST /api/updates/check, /install or /cancel"
-  82 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>ed, or POST /api/updates/check, /install or /cancel"
-  83 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use DELETE or POST <path>" allow=DELETE, POST
-  84 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use DELETE or POST <path>" allow=DELETE, POST
-  85 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "Use POST"
-  86 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "Use POST"
-  87 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use POST <path>" allow=POST
-  88 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use POST <path>" allow=POST
-  89 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use PUT <path>" allow=PUT
-  90 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use PUT <path>" allow=PUT
-  91 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "not found"
-  92 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "unknown endpoint <path>"
-  93 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET a route
-  94 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET 400 method_not_allowed "use POST"
-  95 pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s, POST sent 75s | server GET a route
-  96 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "use POST"
-  97 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "use POST"
+  18 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "use POST or DELETE"
+  19 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s as the route, POST 405 method_not_allowed | server GET a route
+  20 pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET DELETE: browser-panels/:id | HEAD POST PUT PATCH OPTIONS: refused) | hub GET sent 75s, POST 405 method_not_allowed | server GET 404 browser_panel_closed "This browser panel is closed."
+  21 pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET: browser-panels | HEAD POST PUT PATCH DELETE OPTIONS: refused) | hub GET sent 75s, POST 405 method_not_allowed | server GET a route
+  22 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s as the route, POST 405 method_not_allowed | server GET 404 browser_panel_closed "This browser panel is closed."
+  23 pc=api local=no held=80 slow=no watch=read/read/read hub=read panel=(GET: browser-panels/:id/control as a control | HEAD POST PUT PATCH DELETE OPTIONS: refused) | hub GET sent 75s, POST 405 method_not_allowed | server GET 404 browser_panel_closed "This browser panel is closed."
+  24 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use POST"
+  25 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use POST"
+  26 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 405 method_not_allowed, POST sent 75s as the route | server GET 405 method_not_allowed "Use POST"
+  27 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Unknown Hub operation"
+  28 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Unknown Hub operation"
+  29 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 165s as the route, POST sent 165s as the route | server GET 400 method_not_allowed "use POST"
+  30 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "use POST" allow=POST
+  31 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "use POST" allow=POST
+  32 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 165s as the route, POST sent 165s as the route | server GET a route
+  33 pc=api local=yes held=180 slow=yes watch=read/read/read hub=read panel=no | hub GET sent 165s, POST sent 165s | server GET a route
+  34 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 409 delegation_remote_unsupported, POST 409 delegation_remote_unsupported | server GET 400 method_not_allowed "use POST"
+  35 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 invalid_device "no such device"
+  36 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "use PATCH or DELETE"
+  37 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "use PATCH or DELETE"
+  38 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "use POST"
+  39 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "use POST"
+  40 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "no such route"
+  41 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "no such font"
+  42 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 404 not_found "no such font"
+  43 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "not found"
+  44 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "unknown endpoint <path>"
+  45 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET a route
+  46 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent unlimited as the route, POST sent unlimited as the route | server GET a route
+  47 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "no such page media"
+  48 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 404 not_found "no such page media"
+  49 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "Unknown PC endpoint"
+  50 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 404 not_found "Unknown PC endpoint"
+  51 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use POST or DELETE"
+  52 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use POST or DELETE"
+  53 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET or DELETE"
+  54 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET or DELETE"
+  55 pc=no local=no held=80 slow=no watch=read_only/read_only/read_only hub=read_only panel=no | hub GET 404 not_found, POST 404 not_found | server GET a route
+  56 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET 400 method_not_allowed "use POST"
+  57 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET 400 method_not_allowed "POST is required."
+  58 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 165s as the route, POST sent 165s as the route | server GET 400 method_not_allowed "use POST"
+  59 pc=api local=yes held=180 slow=yes watch=read/read/read hub=read panel=no | hub GET sent 165s, POST sent 165s | server GET 400 method_not_allowed "use POST"
+  60 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "GET is not supported on <path>"
+  61 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "GET is not supported on <path>"
+  62 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET for status and POST for relay actions."
+  63 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET for status and POST for relay actions."
+  64 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 400 invalid_query, POST 403 forbidden | server GET a route
+  65 pc=move local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 75s, POST sent 75s | server GET a route
+  66 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 400 invalid_query, POST 403 forbidden | server GET 400 method_not_allowed "use POST"
+  67 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 200s as the route, POST sent 200s as the route | server GET 400 method_not_allowed "use POST"
+  68 pc=no local=yes held=80 slow=no watch=read/read/read hub=read panel=no | hub GET sent 165s as the route, POST sent 165s as the route | server GET a route
+  69 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
+  70 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST /api/updates/check, /install or /cancel"
+  71 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST <path>, /install or /cancel"
+  72 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or /api/updates/installed, or POST <path>, /install or /cancel"
+  73 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>ed, or POST /api/updates/check, /install or /cancel"
+  74 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use GET /api/updates, /api/updates/notes or <path>ed, or POST /api/updates/check, /install or /cancel"
+  75 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 405 method_not_allowed "Use DELETE or POST <path>" allow=DELETE, POST
+  76 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 405 method_not_allowed "Use DELETE or POST <path>" allow=DELETE, POST
+  77 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 403 forbidden | server GET 400 method_not_allowed "Use POST"
+  78 pc=no local=no held=80 slow=no watch=read/read/read hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 400 method_not_allowed "Use POST"
+  79 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "not found"
+  80 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET 404 not_found, POST 404 not_found | server GET 404 not_found "unknown endpoint <path>"
+  81 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET a route
+  82 pc=no local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s as the route, POST sent 75s as the route | server GET 400 method_not_allowed "use POST"
+  83 pc=api local=yes held=80 slow=no watch=read_only/read_only/read_only hub=read panel=no | hub GET sent 75s, POST sent 75s | server GET a route

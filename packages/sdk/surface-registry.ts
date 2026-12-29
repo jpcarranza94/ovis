@@ -1,12 +1,12 @@
 import { z } from "zod";
-import { ASK_CHOICES_MAX, ASK_LABEL_MAX, ASK_QUESTION_MAX, ASK_WHY_MAX } from "../protocol/ask.ts";
+import { MAX_REASON } from "../protocol/browser-control.ts";
 import { JOB_WAIT_MS } from "../protocol/machine-jobs.ts";
 import { EXEC_MAX_SECONDS } from "../protocol/machine-exec.ts";
 import { TASK_AGENTS, TASK_ARTIFACT_MAX, TASK_REPORT_MAX, TASK_WAIT_MS } from "../protocol/native-task.ts";
 import { SESSION_HISTORY_AGENTS } from "../protocol/session-history.ts";
 import { DEFAULT_MAX_FILE_READ_BYTES } from "./files.ts";
 
-export type SurfaceCategory = "machines" | "jobs" | "asks" | "tasks" | "sessions" | "terminals" | "workspaces" | "files" | "usage" | "browser";
+export type SurfaceCategory = "machines" | "jobs" | "tasks" | "sessions" | "terminals" | "workspaces" | "files" | "usage" | "browser";
 export type SurfaceAccess = "read" | "write";
 
 export interface JsonSchemaObject {
@@ -238,36 +238,6 @@ const SURFACE_SPECS = [
     access: "write",
     description: "Stop only the original job terminal on the selected PC. Check the returned state.",
     schema: JOB_BY_ID,
-  },
-
-  // asks.*
-  {
-    category: "asks",
-    access: "write",
-    name: "asks.create",
-    description: "As the agent the person called as this project's Collie: ask them one question they answer with a press on a card in your Chat. Any other agent is refused (ask_collie_only) and asks in its reply. Works with Claude Code; Codex is refused (ask_agent_unsupported); not tested with Antigravity and Pi. Put the recommended answer first. Then end your turn: the answer arrives as your next message. No alert calls them to it, and a press goes at once and cannot be taken back. Never put a secret in it. Reuse the same key on a lost response.",
-    schema: z.strictObject({
-      from: TASK_PANE,
-      key: z.string().min(1).max(128),
-      question: z.string().min(1).max(ASK_QUESTION_MAX),
-      why: z.string().min(1).max(ASK_WHY_MAX).optional().meta({ description: "One line: why it matters." }),
-      choices: z.array(z.strictObject({ label: z.string().min(1).max(ASK_LABEL_MAX) })).min(2).max(ASK_CHOICES_MAX),
-    }),
-  },
-  {
-    category: "asks",
-    access: "read",
-    readOnly: false,
-    name: "asks.list",
-    description: "List recent questions to the person on this PC with their answers. After a restart, find yours by your own pane.",
-    schema: z.strictObject({ id: NON_EMPTY.optional(), from: NON_EMPTY.optional() }),
-  },
-  {
-    category: "asks",
-    access: "write",
-    name: "asks.withdraw",
-    description: "Close your own question when the person answered it in words or it no longer matters.",
-    schema: z.strictObject({ id: NON_EMPTY, by: TASK_PANE }),
   },
 
   // tasks.*
@@ -821,7 +791,7 @@ const SURFACE_SPECS = [
     name: "browser.open",
     category: "browser",
     access: "write",
-    description: "Open any web page (http or https) as a browser panel standing beside a pane: beside paneId (place beside, the default), beside a new pane split off it (split), in a new tab of its workspace (tab), or beside { paneId } or the focused pane of { tabId }. Returns the panel, its tabId and paneId.",
+    description: "Open any web page (http or https) as a browser panel standing beside a pane: beside paneId (place beside, the default), beside a new pane split off it (split), in a new tab of its workspace (tab), or beside { paneId } or the focused pane of { tabId }. Returns the panel, its tabId and paneId. browser.control then says in which browser you drive it: Ovis's own, or the person's own Chrome where they asked for that.",
     schema: z.strictObject({
       ...MACHINE_ID_PROP,
       paneId: NON_EMPTY,
@@ -837,7 +807,7 @@ const SURFACE_SPECS = [
     name: "browser.close",
     category: "browser",
     access: "write",
-    description: "Let go of a browser panel for one tab, or close it for every tab.",
+    description: "Close a browser panel and its page (or let go of it for one tab). Refused while the person holds its page (browser_control_paused).",
     schema: z.strictObject({
       panelId: PANEL_ID,
       tabId: NON_EMPTY.optional(),
@@ -847,11 +817,12 @@ const SURFACE_SPECS = [
     name: "browser.control",
     category: "browser",
     access: "write",
-    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in the agent browser's own profile (sign-ins kept) or, with fresh, an empty one gone with the control. Returns the control, its key and cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header.",
+    description: "Start driving a browser panel's page as the agent in paneId (a pane of this PC), from this PC, in Ovis's own browser, whose profile keeps its sign-ins (with fresh, an empty one gone with the page) and has none of the person's. With own: in the person's own Chrome, signed in as they are, only where they ask for that ('in my Chrome'). Ovis asks them once for each conversation, or once for each turn where it cannot tell those apart, so that a later call on the page may wait too: browser_own_asked means that they have not answered yet, so make the same call again, and browser_own_refused is their no. Where you do not get it, say so: never go on in Ovis's own browser in its place unless they tell you to. It opens a new page at the panel's address, or goes on in the one that the person left to you or that you left with browser.end in this conversation. Returns the control, its key, cdp: the page's DevTools Protocol address on this PC's loopback, for Playwright's connectOverCDP with the key in the header cdp.header (none with own), and handOver: what stays the person's to do on this PC.",
     schema: z.strictObject({
       panelId: PANEL_ID,
       paneId: NON_EMPTY,
       fresh: z.boolean().optional(),
+      own: z.boolean().optional().meta({ description: "In the person's own Chrome, with what they are signed in to there. Not with fresh." }),
     }),
   },
   {
@@ -859,8 +830,12 @@ const SURFACE_SPECS = [
     category: "browser",
     access: "read",
     readOnly: true,
-    description: "Read a browser panel's control: who holds the page (agent or person), its address and title, and the last action. No image: use browser.screenshot.",
-    schema: z.strictObject({ panelId: PANEL_ID }),
+    description: "Read a browser panel's control: who holds the page (agent or person), its address and title (empty while the person holds it), and the last action. Of a page in the person's own Chrome it says who holds it, and the rest only with the controlKey while their yes holds. No image: use browser.screenshot. With after, it answers once that has changed, or within half a minute. In a shell, `ovis sdk follow PANEL_ID` waits for the page without a limit.",
+    schema: z.strictObject({
+      panelId: PANEL_ID,
+      controlKey: CONTROL_KEY.optional(),
+      after: z.int().min(0).optional().meta({ description: "The seq of an earlier answer. While the person holds the page, only that they no longer do is a change." }),
+    }),
   },
   {
     name: "browser.navigate",
@@ -886,7 +861,7 @@ const SURFACE_SPECS = [
     name: "browser.click",
     category: "browser",
     access: "write",
-    description: "Click an element of the controlled page by selector, or a point { x, y } of its 1280x800 view.",
+    description: "Click an element of the controlled page by selector, or a point { x, y } of it as the latest browser.screenshot shows it. Where the answer has file, the page asks for one: only the person can give it, after browser.hand_over.",
     schema: z.strictObject({
       ...BROWSER_DRIVER_FIELDS,
       selector: NON_EMPTY.optional(),
@@ -935,10 +910,39 @@ const SURFACE_SPECS = [
     schema: BROWSER_DRIVER_SCHEMA,
   },
   {
+    name: "browser.close_window",
+    category: "browser",
+    access: "write",
+    description: "Close the window that the controlled page opened, as for a sign-in. While one is open, the newest stands in front of the page: every call reads and drives that one, and says window: true.",
+    schema: BROWSER_DRIVER_SCHEMA,
+  },
+  {
+    name: "browser.answer_dialog",
+    category: "browser",
+    access: "write",
+    description: "Answer the dialog that the controlled page has open (alert, confirm, prompt, or `leave`: whether the page may be left), by the dialog.id that the last answer or browser.state says. Until then the page stands still, and any call answers browser_dialog_open but browser.state, browser.close_window, browser.hand_over and browser.end. OK to what pays, sends an application, posts or deletes is a last press as any other: browser.hand_over leaves the dialog to the person.",
+    schema: z.strictObject({
+      ...BROWSER_DRIVER_FIELDS,
+      dialog: NON_EMPTY.meta({ description: "The dialog's id. Another one may be open by then: that is not answered by this." }),
+      accept: z.boolean().meta({ description: "true is OK, or that the page may be left. false is Cancel, or that it stays." }),
+      text: z.string().optional().meta({ description: "What a prompt is answered with. Without it, what its field has already." }),
+    }),
+  },
+  {
+    name: "browser.hand_over",
+    category: "browser",
+    access: "write",
+    description: "Give the controlled page to the person for what is theirs to do: a sign-in, a code, a password, a file that the page asks for, the last press that pays, sends an application, posts or deletes. They are told on their devices. You can neither act on the page nor read it until they give it back: then wait with the shell command `ovis sdk follow PANEL_ID`, or browser.state with after.",
+    schema: z.strictObject({
+      ...BROWSER_DRIVER_FIELDS,
+      reason: NON_EMPTY.max(MAX_REASON).meta({ description: "What the person is to do, in their language: one line of plain text, without an address. Their alerts show it." }),
+    }),
+  },
+  {
     name: "browser.end",
     category: "browser",
     access: "write",
-    description: "End the control of the page. The panel stays open.",
+    description: "Give up control of the page, which stays open in its panel for the person. Your next browser.control of it in this conversation goes on there as you left it; with fresh, then or now, for any other agent, and where Ovis cannot tell the conversation, it opens a new page. browser.close closes the page and its panel.",
     schema: BROWSER_DRIVER_SCHEMA,
   },
 ] as const satisfies readonly SurfaceEntrySpec[];

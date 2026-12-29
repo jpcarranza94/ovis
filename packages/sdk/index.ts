@@ -10,8 +10,6 @@ export { createNativeClient, type NativeClient, type NativeClientOptions } from 
 export type { MachineExecRequest, MachineExecResult } from "../protocol/machine-exec.ts";
 export type { JobHandle, JobsApi } from "./jobs.ts";
 export type { JobStart, JobResult, JobState, JobStatus } from "../protocol/machine-jobs.ts";
-export type { AsksApi } from "./asks.ts";
-export type { Ask, AskChoice, AskState } from "../protocol/ask.ts";
 export type { TasksApi } from "./native-tasks.ts";
 export { taskNeedsAttention, type NativeTask, type NativeTaskState, type TaskAgent, type TaskAssign, type TaskReport, type TaskStart, type WorkerArtifact } from "../protocol/native-task.ts";
 export type {
@@ -91,6 +89,7 @@ export {
   type BrowserPlace,
   type CloseBrowserPanelOptions,
   type ControlOptions,
+  type ControlStateOptions,
   type OpenBrowserPanelOptions,
 } from "./browser.ts";
 
@@ -160,7 +159,7 @@ export {
 } from "./surface.ts";
 
 export type { BrowserPanel, BrowserPanelDisplay, BrowserPanelOwner, BrowserRefusal } from "../protocol/browser-panel.ts";
-export type { ActionResult, AgentAction, BrowserControl, ControlAction, ControlCdp, ControlFrame, ControlStarted, ControlState, PageElement, PageRead, PersonInput } from "../protocol/browser-control.ts";
+export type { ActionResult, AgentAction, BrowserControl, ControlAction, ControlCdp, ControlFrame, ControlHolder, ControlStarted, ControlState, PageElement, PageRead, PersonInput } from "../protocol/browser-control.ts";
 export type { ConversationSearchResponse } from "../protocol/conversation-search.ts";
 export type { EditableText, FileInfo } from "../protocol/files.ts";
 export { machinePath, type Machine, type MachineRoster } from "../protocol/machines.ts";

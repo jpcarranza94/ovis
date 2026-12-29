@@ -1,6 +1,6 @@
 import { isAgentAtRest } from "../../../packages/protocol/agent-status.ts";
 import { agentSessionKey, OVIS_CLAUDE_SOURCE, OVIS_CODEX_SOURCE, sessionBinding } from "../../../packages/protocol/live-session.ts";
-import { agySelection } from "../panes/agy-selection.ts";
+import { agySelectionToSend } from "./agy-redraw.ts";
 import { withoutTrailingBreaks } from "../../../packages/protocol/launch-rules.ts";
 import type { HerdrPane } from "../../../packages/protocol/protocol.ts";
 import { CODEX_BUSY_MESSAGE, CODEX_TARGET_REFUSALS, codexTerminalRefusal } from "../../../packages/protocol/submit.ts";
@@ -25,7 +25,7 @@ import type { CommandSend } from "../panes/outcome.ts";
 import { commandDataRoute, sendCommandAsData } from "../panes/command-data-send.ts";
 import { processStartedAt } from "../platform/process-start.ts";
 import { isOmpProcess, ompLoadsIntegration } from "../agents/omp/omp.ts";
-import { omoHoldsNow } from "../agents/omo/omo.ts";
+import { isOmoProcess, omoHoldsNow } from "../agents/omo/omo.ts";
 import { OMO_PANE_LABELS, otherAgentProgram, otherReaderBeside } from "./omo-target.ts";
 import { processEnviron } from "../platform/process-env.ts";
 import { CLAUDE_CLEAR_INPUT_KEYS, claudeClearableDraft, claudeInputDraft, claudeInputEmpty, claudeSendAnywayBox } from "../agents/claude/claude-input.ts";
@@ -33,8 +33,8 @@ import { hermesInputDraft } from "../agents/hermes/hermes-input.ts";
 import { bindCommandProcess, noteCommandEvidence, noteSubmitted, prepareCommandSend } from "../panes/command-sends.ts";
 import { codexQuestionsCollapsed } from "../panes/prompt-read.ts";
 import { agentPickerWaits, SCREEN_READ_AGENTS } from "../dialogs/registry.ts";
-import { withoutEchoedDevinDraft } from "../dialogs/fallback.ts";
 import { codexOwnScreenOpen, CODEX_OWN_SCREEN_MESSAGE } from "../dialogs/codex.ts";
+import { codexChatOn, codexChatShown } from "../panes/codex-chat-shown.ts";
 import { type PendingIdentity, PendingInputError } from "../panes/pending-input.ts";
 import { startOpenCodeWatch, openCodeSkillsToType, skillsNotAttached } from "../panes/opencode-native.ts";
 import { herdrSkillAttachIo, type SkillAttachIo, typeWithSkills } from "../agents/opencode/opencode-skill-attach.ts";
@@ -45,7 +45,7 @@ import type { ClaudeInput } from "./claude-box.ts";
 import { claudeCheckSays, type ClaudeInputLook, ClaudeRedraw } from "./claude-redraw.ts";
 import { maskedPromptAtAnyWidth } from "./masked-prompt.ts";
 import { keyedLine, TYPED_LINE_MAX } from "./keyed-line.ts";
-import { withFinalConfirm } from "./target-guard.ts";
+import { otherChatFault, withFinalConfirm } from "./target-guard.ts";
 import { drawsColour, inputRowState, POWERLINE_WORKING_RULE, readsTypedDraft, screenFromAnsi, typedDraft } from "../../../packages/protocol/input-row.ts";
 import { openCodeEditor } from "../../../packages/protocol/opencode-input.ts";
 
@@ -82,6 +82,28 @@ export const modelSwitchText = (agent: string | null, text: string): string =>
  */
 export const closeBackslash = (agent: string | null, text: string): string =>
   agentDriver(agent).backslashContinuesLine ? text.replace(/\\(\u001b\[201~)?$/, "\\ $1") : text;
+
+const PASTE_OPEN = "\u001b[200~";
+/** A chat or queued message, or a task, as it is typed: one that begins with "!" is words, and no command for the agent's shell, or refused where nobody knows how. `runs`: the agent that takes it, where the pane's label is another one's. In a framed payload it stands behind the opening paste marker. */
+export function messageForBox(agent: string | null, text: string, runs = agent): string {
+  const closed = closeBackslash(agent, text), open = closed.startsWith(PASTE_OPEN) ? PASTE_OPEN : "", words = closed.slice(open.length).trimStart(), before = agentDriver(runs).bangAsWords;
+  if (!words.startsWith("!")) return closed;
+  if (before === undefined) throw new HerdrError("invalid_submit_text", "Not sent: a message that begins with \"!\" may be run as a command here. Put a word before it.");
+  return before === "" ? closed : open + before + words;
+}
+
+/** The agent that would run a message which begins with "!": herdr labels an OmO `claude` while that asks Claude. null where one may be there and nothing tells. */
+export async function runsBang(paneId: string, agent: string | null, text: string, roots?: Awaited<ReturnType<typeof paneProcessRoots>> | null): Promise<string | null> {
+  const { ownsTerminal } = agentDriver(agent);
+  if (!ownsTerminal || !text.trimStart().startsWith("!")) return agent;
+  const { omo, processes } = roots ?? await paneProcessRoots(paneId, agent), own = processes?.foreground_process_group_id;
+  // its own record tells of an OmO that goes by another name
+  if (omo?.held) return "omo";
+  // the one that has the terminal first
+  const programs = [...processes?.foreground_processes ?? []].sort((a, b) => Number(b.pid === own) - Number(a.pid === own)).map(({ argv, argv0, name }) => argv?.length ? argv : [argv0 ?? name ?? ""]);
+  const front = programs.find((argv) => isOmoProcess(argv) || ownsTerminal(argv));
+  return !front ? null : isOmoProcess(front) ? "omo" : agent;
+}
 
 /** How long after its process starts an omp that has not reported is waited for: from cold it takes up to about 20 s. */
 export const OMP_STARTUP_MS = 30_000;
@@ -179,10 +201,13 @@ async function paneRootsAs(pane: HerdrPane | undefined, kind: string): Promise<A
 
 export function pendingIdentity(pane: HerdrPane): PendingIdentity {
   const agent = resolveAgent(pane).agent;
+  const codexSelection = agent === "codex" ? codexMessageSelection(pane) : undefined;
   return {
     agent, terminalId: pane.terminal_id,
     session: agentSessionKey(pane.agent_session),
-    codexSelection: agent === "codex" ? codexMessageSelection(pane) : undefined,
+    codexSelection,
+    // Ovis's own server names the main conversation, whichever the terminal has in front
+    codexChat: codexSelection ? "main" : codexChatOn(codexChatShown(pane.pane_id), pane.terminal_id),
     codexReport: agent === "codex" ? codexResumeHint(pane.pane_id, pane.terminal_id) ?? undefined : undefined,
     claudeSelection: pane.agent_session?.source === OVIS_CLAUDE_SOURCE ? pane.agent_session.selection : undefined,
   };
@@ -268,6 +293,9 @@ export async function freeAgentInput(paneId: string, agent: string | null, ident
     const colors = (await paneRead({ paneId, source: "visible", format: "ansi" })).text;
     const live = (await paneRead({ paneId, source: "detection", format: "text" })).text;
     if (codexScreens && codexOwnScreenOpen(live)) throw new HerdrError("agent_blocked", CODEX_OWN_SCREEN_MESSAGE);
+    // the keys go to the chat in front, which is not the one the message was written in once ctrl+/ was pressed there
+    const other = identity && otherChatFault({ agent, codexChat: identity.codexChat }, live);
+    if (other) throw other;
     if (agent === "opencode") checkOpenCodeDraft(live, identity);
     if (codexScreens !== "queue" && !drawsColour(colors)) return;
     if (!showsLive(colors, live)) continue;
@@ -286,7 +314,7 @@ const AGENT_BOX_READS = 3;
 
 /**
  * Whether the viewport's read shows the live screen: its rows are the live screen's last ones. herdr's live read can
- * hold a row more at its top than the viewport (measured with Gemini CLI 0.68.0), never other rows at the bottom.
+ * hold a row more at its top than the viewport, never other rows at the bottom.
  */
 export function showsLive(colors: string, live: string): boolean {
   const shown = spinnerless(screenText(colors)).split("\n"), current = spinnerless(screenText(live)).split("\n");
@@ -316,15 +344,14 @@ export async function freeCodexInput(paneId: string): Promise<void> {
 export const AGENT_PICKER_MESSAGE = "The agent is waiting for an answer to its own menu; answer the card above, then send";
 
 /**
- * herdr reports an agent no reader knows at rest under a picker of its own (Devin's and Copilot's folder trust at start), so agent.prompt would paste
+ * herdr reports an agent no reader knows at rest under a picker of its own (a folder trust at start), so agent.prompt would paste
  * the message there and its Enter would pick the row under the cursor ("Yes, trust"), losing the message.
  */
-async function freeAgentPicker(paneId: string, agent: string): Promise<string> {
+async function freeAgentPicker(paneId: string, agent: string): Promise<void> {
   const screen = (await paneRead({ paneId, source: "detection", format: "text" })).text;
   if (agentPickerWaits(agent, screen)) {
     throw new HerdrError("agent_blocked", AGENT_PICKER_MESSAGE);
   }
-  return screen;
 }
 
 interface Submission {
@@ -337,7 +364,7 @@ interface Submission {
    * found in front to say otherwise (#7039): the same terminal as an OmO is that OmO, not a Pi, while a fresh look at the
    * pane's processes finds an omo there holding the session the send was verified for (omoHoldsNow).
    */
-  verified?: Pick<PendingIdentity, "agent" | "terminalId" | "omoSession"> | undefined;
+  verified?: Pick<PendingIdentity, "agent" | "terminalId" | "omoSession" | "codexChat"> | undefined;
   clearDraft?: string | undefined;
   confirmation?: { draft: string | null; identity: PendingIdentity; box?: string | null } | undefined;
   sendAnyway?: boolean;
@@ -351,6 +378,11 @@ interface Submission {
   agyBound?: boolean | undefined;
   submittedClaude?: string | undefined;
   withheld?: WithheldAction | undefined;
+  /**
+   * The agent takes typed text as keys (keyed-paste.ts), and the caller has the way to type it: what the agent's own server
+   * does not take is answered `untyped`, with nothing written.
+   */
+  keyed?: boolean | undefined;
 }
 
 export function createSubmitText({ currentLifetime, options, lastTyped, attachments, terminalAttach, SUBMIT_DEADLINE_MS, TYPED_SETTLE_MS, DRAFT_CLEAR_WAIT_MS, DRAFT_CLEAR_POLL_MS, SUBMIT_DELAY_MS }: {
@@ -400,15 +432,16 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
    * the Claude terminal and session that refusal was for (`confirmation` with no draft), and only while
    * the box still shows what they saw or reads empty. Never typed instead of agent.prompt.
    * Answers with the end of the turn the message became, and that turn (`task`), where a Codex's own server took it as
-   * one (ServedTurn).
+   * one (ServedTurn), or `untyped` (Submission.keyed).
    */
   async function submitText(paneId: string, text: string, payload: string, arrivedAt: number,
     fromTerminal = false, authorize: () => void = () => {}, submission: Submission = {},
-  ): Promise<{ readonly over: Promise<boolean>; readonly task?: HarnessTask } | void> {
+  ): Promise<{ readonly over: Promise<boolean>; readonly task?: HarnessTask } | "untyped" | void> {
     const { clearDraft, confirmation, sendAnyway = false, agentOnly = false, sendNow = false,
       afterWriteFailure, writer = ovisWriter("composer"), expectedTarget, withheld } = submission;
     let activeWriter: Writer = writer;
     const submittedClaude = "submittedClaude" in submission ? submission.submittedClaude : claudeGeneration(paneId);
+    const chatAtStart = codexChatShown(paneId);
     ({ text, payload } = submitFraming(text, payload, fromTerminal));
     const requireTarget = (pane: HerdrPane | undefined) => {
       if (expectedTarget !== undefined && (!pane || sessionBinding(pane, currentLifetime?.()) !== expectedTarget || !selectionCurrent(pane))) {
@@ -548,9 +581,11 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         }
         inTime();
         const identity = pane ? pendingIdentity(pane) : null;
+        // the page may have been read again since the message came, and may show Codex's other chat by now
+        if (identity && !identity.codexSelection) identity.codexChat = verified ? verified.codexChat : codexChatOn(chatAtStart, identity.terminalId);
         const agyTarget = submission.agySelection
           ?? (submission.agyBound ? (identity?.agent === "agy" ? null : undefined)
-            : identity?.agent === "agy" ? await agySelection(paneId) : undefined);
+            : identity?.agent === "agy" ? await agySelectionToSend(paneId) : undefined);
         if (agyTarget === null || (agyTarget !== undefined && identity?.agent !== "agy")) {
           throw withCheck(new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending."), "agy-selection-changed");
         }
@@ -674,9 +709,9 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
                 { guard: allowed, confirm: clear.confirm, direct: capabilities().attach === "hc" });
               clearedDraft = true;
             } catch (error) {
-              if (!keyRefused(error)) throw error;
               // no key went, though `allowed` had let it: nothing was cleared, and the same send may be tried again
-              clearedDraft = false;
+              if (keyRefused(error) || refusedFirstWrite(error)) clearedDraft = false;
+              if (!keyRefused(error)) throw error;
               inTime(reserve);
               const other = writerRefusal();
               if (other) throw other;
@@ -721,9 +756,11 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           agent = resolveAgent(pane, typingRoots(roots)).agent;
         }
         const switched = modelSwitchText(agent, text);
-        const sent = closeBackslash(agent, switched);
+        const runs = fromTerminal ? agent : await runsBang(paneId, agent, switched, labelledClaude);
+        inTime();
+        const boxed = (body: string): string => fromTerminal ? closeBackslash(agent, body) : messageForBox(agent, body, runs), sent = boxed(switched);
         sentText = sent;
-        payload = switched === text ? closeBackslash(agent, payload) : sent;
+        payload = switched === text ? boxed(payload) : sent;
         if (pane && agent === "omp") {
           pane = await untilOmpReported(paneId, pane, inTime, options);
           // the last look waited on herdr: the device may have lost its access meanwhile
@@ -888,6 +925,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
             throw unsupported(CODEX_TARGET_REFUSALS.server);
           }
         }
+        if (submission.keyed) return "untyped";
         // the last read before herdr is written to: one of Codex's own screens gets no paste and no Enter
         // and what a person typed into the agent's own box, which the paste would join (Claude's and Hermes' were read
         // above): for Codex both on the same last read
@@ -974,7 +1012,7 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
           });
           await settlePaste(delivery);
           writeStarted = true;
-          redraw.waited = false;
+          redraw.pasted();
           const sentAt = Date.now();
           const enterTarget = withFinalConfirm(activeWriter, () => confirm({ pasted: message, over, watch }), drawn(1));
           try { await inputController.sendKeys(enterTarget.writer, paneId, ["Enter"], { confirm: enterTarget.confirm, guard: () => allowed() && watch.stillVouches() }); }
@@ -990,13 +1028,13 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
             // agent.prompt only takes a pane. It cannot reject a new occupant at the point of acceptance.
             throw unsupported(agent === "codex" ? codexTerminalRefusal(text) ?? CODEX_TARGET_REFUSALS.server : undefined);
           }
-          if (agyTarget !== undefined && agyTarget !== await agySelection(paneId)) {
+          if (agyTarget !== undefined && agyTarget !== await agySelectionToSend(paneId)) {
             throw withCheck(new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending."), "agy-selection-changed-prompt");
           }
           inTime();
           const sentAt = Date.now();
           const confirm = codexTarget ? confirmTarget : agyTarget === undefined ? undefined : async () => {
-            if (agyTarget === await agySelection(paneId).catch(() => null)) return true;
+            if (agyTarget === await agySelectionToSend(paneId).catch(() => null)) return true;
             refused = withCheck(new HerdrError("pending_target_changed", "The pane changed. Check the agent session before sending."), "agy-selection-changed-confirm");
             return false;
           };
@@ -1042,19 +1080,13 @@ export function createSubmitText({ currentLifetime, options, lastTyped, attachme
         throw withCheck(new HerdrError("pending_target_changed", "The pane now runs Pi. Check its conversation before sending."), "pane-now-pi");
       }
       const shaped = await mirrorInput(closeMention(payload), async () => await terminalAttach() ? null : await paneAgentOf(paneId));
-      const beforePaste = pickerAgent !== undefined && pickerAgent !== "codex" ? await freeAgentPicker(paneId, pickerAgent) : undefined;
+      if (pickerAgent !== undefined && pickerAgent !== "codex") await freeAgentPicker(paneId, pickerAgent);
       inTime();
       await settlePaste(inputController.sendText(activeWriter, paneId, shaped, { guard: fromTerminal ? mayType : mayStart, confirm: codexTarget ? confirmTarget : undefined }).then(line?.typed).catch(firstWriteFailure));
       if (pickerAgent !== undefined) {
         try {
           if (pickerAgent === "codex") await freeCodexInput(paneId);
-          else {
-            const screen = (await paneRead({ paneId, source: "detection", format: "text" })).text;
-            if (agentPickerWaits(pickerAgent, screen) && (pickerAgent !== "devin" || beforePaste === undefined
-              || agentPickerWaits(pickerAgent, withoutEchoedDevinDraft(beforePaste, screen, sentText)))) {
-              throw new HerdrError("agent_blocked", AGENT_PICKER_MESSAGE);
-            }
-          }
+          else await freeAgentPicker(paneId, pickerAgent);
         } catch (error) {
           if (!(error instanceof HerdrError)) throw error;
           throw new HerdrError("submit_partial", FALLBACK_ENTER_WITHHELD_MESSAGE);

@@ -6,7 +6,8 @@
 import { afterEach, describe, expect, it } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, symlinkSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { FoundHerdrSession, Machine } from "../../../../packages/protocol/machines.ts";
+import type { Machine } from "../../../../packages/protocol/machines.ts";
+import type { FoundHerdrSession } from "../../herdr-host/herdr-discovery.ts";
 import type { SessionSnapshot } from "../../../../packages/protocol/protocol.ts";
 import type { MachineBridge } from "../../herdr-core/machine-bridge.ts";
 import { NOT_SESSION_ENV, sessionEnv } from "../../herdr-core/machine-bridge.ts";
@@ -199,17 +200,14 @@ describe("herdr sessions of this PC", () => {
     expect(readFileSync(join(state, "local-sessions.json"), "utf8")).toBe(text);
   });
 
-  it("refuses setup, update and a move to herdr-core for a session PC", async () => {
+  it("refuses an update and a move to herdr-core for a session PC", async () => {
     const f = fixture();
     const added = await f.manager.addLocalSession(SECOND);
-    expect(() => f.manager.updateBridge(added.id)).toThrow(LOCAL_SESSION_NO_UPDATE);
-    expect(() => f.manager.setup({ destination: "x", machine_id: added.id })).toThrow(LOCAL_SESSION_NO_UPDATE);
+    expect(() => f.manager.update(added.id)).toThrow(LOCAL_SESSION_NO_UPDATE);
     await until(() => f.session()?.state === "connected", "the connection");
     const move = await handleMachineRequest(new Request(`http://localhost/api/machines/${added.id}/runtime/move`, { method: "POST", headers: { "x-herdr-machine": "1", "x-herdr-update": "1", "content-type": "application/json" }, body: JSON.stringify({ revision: "x" }) }), f.manager, { owner: true });
     expect(move.status).toBe(409);
     expect(await move.json()).toEqual({ error: { code: "move_unavailable", message: LOCAL_SESSION_NO_MOVE } });
-    const all = await handleMachineRequest(new Request("http://localhost/api/machines/runtime/move-all", { method: "POST", headers: { "x-herdr-machine": "1", "x-herdr-update": "1", "content-type": "application/json" }, body: JSON.stringify({ plans: [{ machine_id: added.id, revision: "x" }] }) }), f.manager, { owner: true });
-    expect(await all.text()).toContain(LOCAL_SESSION_NO_MOVE);
   });
 });
 
@@ -217,8 +215,8 @@ describe("herdr sessions of this PC on herdr-core", () => {
   const THIRD = herdrSocketOf("third");
 
   it("lists a session that runs on herdr-core only, at the place herdr puts its socket, and adds it", async () => {
-    const f = fixture(undefined, { served: { herdr: SERVED, core: null }, found: FOUND, cores: ["third", "ovis", "ovis-test"] });
-    // the desktop app's own core (ovis) and this app's test sessions are left out
+    const f = fixture(undefined, { served: { herdr: SERVED, core: null }, found: FOUND, cores: ["third", "ovis-test"] });
+    // this app's test sessions are left out
     expect(await f.manager.listLocalSessions()).toEqual([
       { socket_path: SECOND, session: "second", label: "second", runtime: "herdr" },
       { socket_path: THIRD, session: "third", label: "third", runtime: "herdr-core" },

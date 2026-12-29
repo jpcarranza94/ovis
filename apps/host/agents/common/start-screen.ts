@@ -22,13 +22,16 @@ function lastMatch(lines: string[], pattern: RegExp): RegExpExecArray | null {
   return null;
 }
 
-/** `▝▜██████▀  Haiku 5.5 · Claude Max`, the line under `Claude Code v…`. */
+/**
+ * `▝▜██████▀  Haiku 5.5 · Claude Max`, the line under `Claude Code v…`. It names the effort only where one was picked
+ * (`Opus 5.6 with high effort · Claude Max`), and Claude redraws it as `/model` and `/effort` change either (2.1.354).
+ */
 function claudeScreen(lines: string[]): Screen {
   const title = lastMatch(lines, /Claude Code v\d/u);
   if (!title) return NOTHING;
-  const named = new RegExp(`(?:^|\\s)(${CLAUDE_FAMILY}) (${VERSION})(?:\\.(0|${VERSION}))? · `, "iu").exec(lines[lines.indexOf(title.input) + 1] ?? "");
+  const named = new RegExp(`(?:^|\\s)(${CLAUDE_FAMILY}) (${VERSION})(?:\\.(0|${VERSION}))?(?: with (${EFFORT}) effort)? · `, "iu").exec(lines[lines.lastIndexOf(title.input) + 1] ?? "");
   if (!named) return NOTHING;
-  return { model: `claude-${named[1]!.toLowerCase()}-${named[2]}${named[3] === undefined ? "" : `-${named[3]}`}`, reasoning_effort: null };
+  return { model: `claude-${named[1]!.toLowerCase()}-${named[2]}${named[3] === undefined ? "" : `-${named[3]}`}`, reasoning_effort: named[4] ?? null };
 }
 
 /** A prompt line of Codex's: one sent (`›`), or its composer, which it marks `»` at Ultra reasoning effort (0.164 on, its `prompt_glyph`). */
@@ -163,6 +166,7 @@ const AGY_HEADER = /^(?:\s*[▄▀]+)*\s*Antigravity CLI \d[\d.]*\s*$/u;
 const AGY_RULE = /^\s*─{10,}\s*$/u;
 const AGY_PROMPT = /^\s*>(?:\s|$)/u;
 const AGY_CELL = /^\s*[✦●•■](?:\s|$)/u;
+const AGY_ACTIVE_HINT = /^\s*(?:esc to cancel|Press up to edit queued messages)\b/iu;
 
 /** Agy's row for a turn the person stopped, whitespace aside: a narrow pane wraps it over rows, at a space or not. */
 const AGY_STOP_ROW = "⎿Interrupted·WhatshouldAntigravityCLIdoinstead?";
@@ -196,8 +200,8 @@ export function agyInterruptedAtRest(screen: string, customStatusRow: (row: stri
   let at = lines.length - 1;
   const blanks = () => { while (at >= 0 && lines[at]!.trim() === "") at--; };
   blanks();
-  // Agy's own row is never passed over as a custom one: under a resting row, a running one (`esc to cancel`) is newer
-  if (at >= 0 && !/^\s*(?:\? for shortcuts|esc to cancel)(?:\s|$)/u.test(lines[at]!) && customStatusRow(lines[at]!)) { at--; blanks(); }
+  // A newer active or queued footer can be drawn below an older resting row.
+  if (at >= 0 && !AGY_ACTIVE_HINT.test(lines[at]!) && !/^\s*\? for shortcuts(?:\s|$)/u.test(lines[at]!) && customStatusRow(lines[at]!)) { at--; blanks(); }
   if (at < 0 || !/^\s*\? for shortcuts(?:\s|$)/u.test(lines[at]!)) return false;
   at--;
   blanks();
@@ -236,6 +240,16 @@ function agyPastedDraft(rows: string[], pasted: string): boolean {
 }
 
 /**
+ * Whether Agy has cleared its start screen and not drawn it again yet, as it does for a new width: nothing at all, or only
+ * the footer of its input at rest without the box that stands right above it (1.6.2: 7 ms and 166 ms). Its own lists
+ * (/model, /help, /config, ?) take that footer away.
+ */
+export function agyStartScreenCleared(screen: string): boolean {
+  const rows = screen.split("\n").filter((line) => line.trim() !== "");
+  return rows.length === 0 || (/^\s*\? for shortcuts(?:\s|$)/u.test(rows.at(-1)!) && !AGY_RULE.test(rows.at(-2) ?? ""));
+}
+
+/**
  * Whether an Agy screen is its start screen with nothing said in it yet: under the last session
  * header, its banner and optional startup warning, then the composer (`>` between two full-width
  * rules) and its `? for shortcuts` footer, with no prompt, command, answer, or panel above or
@@ -254,7 +268,7 @@ export function agyStartScreenUnused(screen: string, pasted?: string): boolean {
   const footer = /^\s*\? for shortcuts(?:\s|$)/u.test(last);
   const firstPaste = pasted !== undefined && /Antigravity CLI 1\.6\.\d+\s*$/u.test(all[header]!);
   // The right-aligned mode, model and effort can remain after the left hint disappears.
-  const modelOnly = firstPaste && /^ {2,}\S/u.test(last) && !/^\s*esc to cancel\b/iu.test(last)
+  const modelOnly = firstPaste && /^ {2,}\S/u.test(last) && !AGY_ACTIVE_HINT.test(last)
     && !AGY_TASKS_SUFFIX.test(last.replace(AGY_USAGE_SUFFIX, "")) && agyScreen([last]).model !== null;
   let lower = footer || modelOnly ? end - 1 : end;
   while (lower >= 0 && visible[lower]!.trim() === "") lower--;
@@ -303,19 +317,10 @@ export function opencodeStartScreenUnused(screen: string): boolean {
   return /^╹▀+$/u.test(lines[end] ?? "") && !lines.slice(end + 1).some((line) => OPENCODE_FRAME.test(line));
 }
 
-/** ` ⬢ opus-5.5 · ◉ xhigh · 1.5% / …`, the status line over the composer. */
-function gjcScreen(lines: string[]): Screen {
-  const found = lastMatch(lines, new RegExp(`⬢ (\\S+) · ◉ (${EFFORT})(?: |$)`, "u"));
-  if (!found) return NOTHING;
-  const claude = new RegExp(`^(${CLAUDE_FAMILY})-(${VERSION})(?:\\.(0|${VERSION}))?$`, "u").exec(found[1]!);
-  const model = claude ? `claude-${claude[1]}-${claude[2]}${claude[3] === undefined ? "" : `-${claude[3]}`}` : found[1]!;
-  return { model, reasoning_effort: found[2]! };
-}
-
 /**
  * `? for shortcuts          Gemini 3.8 Flash · high`, the status row under the composer. The left
- * is `? for shortcuts`, `esc to cancel` while a turn or question is up, or blank while a panel is
- * open. The right is the display name and the effort word. A mode word may sit in front
+ * shows shortcuts, cancellation or queue editing hints and can be blank while a panel is open.
+ * The right is the display name and the effort word. A mode word may sit in front
  * (`auto · Gemini 4 Hydrogen · medium`). The banner's `Gemini 3.8 Flash (High)` is not this row,
  * and a missing or cut-off row names none.
  */
@@ -343,7 +348,7 @@ export function promptBoxEmpty(screen: string, mark: ">" | "❯", expected = "",
   if (mark === ">") {
     const tail = lines.slice(bottom + 1).filter((line) => line.trim() !== "");
     if (!/^\s*\? for shortcuts(?:\s|$)/u.test(tail[0] ?? "") || AGY_TASKS_SUFFIX.test(tail[0]!.replace(AGY_USAGE_SUFFIX, ""))) return null;
-    if (tail.length > 1 && (tail.length > 2 || /^\s*esc to cancel/u.test(tail[1]!) || !customStatusRow?.(tail[1]!))) return null;
+    if (tail.length > 1 && (tail.length > 2 || AGY_ACTIVE_HINT.test(tail[1]!) || !customStatusRow?.(tail[1]!))) return null;
   }
   if (mark === ">" && expected && box.length === 2) return box.join("\n").trim() === "> " + expected;
   return box.length === 1 && box[0]!.trim() === (expected ? mark + " " + expected : mark);
@@ -394,9 +399,10 @@ function agyScreen(lines: string[]): Screen {
   let end = lines.length - 1;
   while (end >= 0 && lines[end]!.trim() === "") end--;
   if (end < 0) return NOTHING;
-  const row = stripAgyFooterSuffixes(lines[end]!);
-  const hinted = /^\s*(?:\? for shortcuts|esc to cancel)\s{2,}(\S(?:.*\S)?)\s*$/u.exec(row);
-  const aligned = hinted ?? /^\s{2,}(\S(?:.*\S)?)\s*$/u.exec(row);
+  // Strip the left hint before checking alignment. Agy can indent the entire
+  // footer, including the queue editor hint, just like a model-only row.
+  const row = stripAgyFooterSuffixes(lines[end]!).replace(AGY_ACTIVE_HINT, "").replace(/^\s*\? for shortcuts\b/u, "");
+  const aligned = /^\s{2,}(\S(?:.*\S)?)\s*$/u.exec(row);
   if (!aligned) return NOTHING;
   const parts = aligned[1]!.split(" · ");
   if (parts.length < 2 || parts.length > 3 || !AGY_EFFORT.test(parts[parts.length - 1]!)) return NOTHING;
@@ -423,7 +429,6 @@ const SCREENS: Partial<Record<ConversationResponse["source"], (lines: string[]) 
   "agy-transcript": agyScreen,
   "claude-transcript": claudeScreen,
   "codex-transcript": codexScreen,
-  "gjc-transcript": gjcScreen,
   "pi-transcript": piScreen,
 };
 

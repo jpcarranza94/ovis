@@ -2,13 +2,13 @@ import { afterEach, describe, expect, it } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { IsolatedCore, coreFolder, stoppedCleanly } from "../../../scripts/test-hc.ts";
-import type { Machine } from "../../../packages/protocol/machines.ts";
-import type { SessionSnapshot } from "../../../packages/protocol/protocol.ts";
+import { quietPort } from "../../../scripts/quiet-port.ts";
+import type { Entity } from "../../../packages/wire/v1.ts";
 import { createOvisClient, type OvisClient } from "../../../packages/sdk/index.ts";
 
 /**
  * What a launch through this server starts on a real runtime: the mode saved in Settings on the agent's command line, and
- * the project's Collie. This server's own process, a runtime of the test's own (Herdr 1, and herdr-core where
+ * the project's Collie; and what the new screens are told of terminals that were lost. This server's own process, a runtime of the test's own (Herdr 1, and herdr-core where
  * OVIS_TEST_HC_BIN names it), and stand-in agents that write down the arguments they were started with.
  */
 const HC = process.env["OVIS_TEST_HC_BIN"];
@@ -60,7 +60,7 @@ function pc(root: string, env: Record<string, string>) {
 }
 
 async function serve(root: string, env: Record<string, string>): Promise<{ url: string; client: OvisClient; stop: () => Promise<void> }> {
-  const port = 20_000 + Math.floor(Math.random() * 40_000);
+  const port = quietPort();
   const server = Bun.spawn([process.execPath, join(import.meta.dir, "../index.ts")], {
     env: { ...env, HOST: "127.0.0.1", PORT: String(port), OVIS_STATE_DIR: join(root, "ovis-state") }, stdin: "ignore", stdout: "ignore", stderr: "pipe",
   });
@@ -106,56 +106,38 @@ async function check(root: string, env: Record<string, string>, runtime: Record<
   expect(await next("claude")).toEqual([]);
 }
 
-/** The project's Collie, as each device reads it from the server: called once, kept over a restart, and ended with its process. */
-async function checkCollie(root: string, env: Record<string, string>, runtime: Record<string, string>): Promise<void> {
-  const { env: own, repo, launched } = pc(root, env);
-  let server = await serve(root, { ...own, ...runtime });
-  const roster = async () => (await (await fetch(`${server.url}/api/session`)).json() as { snapshot: SessionSnapshot }).snapshot;
-  const collies = async () => (await roster()).collies;
-  const post = (path: string, body: unknown) => fetch(server.url + path, { method: "POST", headers: { "content-type": "application/json", origin: server.url }, body: JSON.stringify(body) });
-  const call = (workspace_id: string) => post("/api/tab/create", { workspace_id, label: "Collie", agent: { kind: "claude" }, collie: true });
+/** What the new screens (next/) are told of this PC as they open, and while they stay open until it is as `wanted`. */
+async function pcAt(url: string, wanted: (pc: Entity & { kind: "pc" }) => boolean = () => true): Promise<Entity & { kind: "pc" }> {
+  const decoder = new TextDecoder(), over = AbortSignal.timeout(20_000);
+  let told = "", last: Entity | undefined;
+  try {
+    for await (const bytes of (await fetch(`${url}/v1/events`, { signal: over })).body!) {
+      const events = (told += decoder.decode(bytes, { stream: true })).split("\n\n");
+      told = events.pop()!;
+      for (const event of events) {
+        if (!event.startsWith("data: ")) continue;
+        const { entities, put } = JSON.parse(event.slice("data: ".length)) as { entities?: Entity[]; put?: Entity[] };
+        const pc = (entities ?? put)?.find((entity) => entity.kind === "pc");
+        if (pc && wanted(pc)) return pc;
+        last = pc ?? last;
+      }
+    }
+  } catch (error) { if (!over.aborted) throw error; }
+  throw new Error(`the server never told what is wanted of this PC, but ${JSON.stringify(last)}`);
+}
 
-  const { workspace_id: project } = await server.client.workspaces.create({ cwd: repo, label: "ovis-test-collie" });
-  expect(await collies()).toEqual([]);
-  expect((await post("/api/tab/create", { workspace_id: project, collie: true })).status).toBe(400);
-  // two devices at the same moment
-  const answers = await Promise.all([call(project), call(project)]);
-  expect(answers.map((answer) => answer.status).toSorted((a, b) => a - b)).toEqual([200, 409]);
-  const { pane_id: collie, agent_started: started } = await answers.find((answer) => answer.ok)!.json() as { pane_id: string; agent_started: boolean };
-  expect(started).toBe(true);
-  expect(await answers.find((answer) => !answer.ok)!.json()).toMatchObject({ error: { code: "collie_exists" } });
-  const { pid } = await launched("claude");
-  expect(await collies()).toEqual([collie]);
-  // the PC list, which a page draws its sidebar from, reads the roster on its own
-  const listed = async () => (await (await fetch(`${server.url}/api/machines`)).json() as { machines: Machine[] }).machines.find((machine) => machine.kind === "local")?.snapshot?.collies;
-  await until(async () => (await listed())?.includes(collie) || undefined, "the PC list to name the Collie");
-
-  // another agent of the project is none, and the first worktree, which gives the workspace its repository, ends nothing
-  expect((await post("/api/tab/create", { workspace_id: project, agent: { kind: "claude" } })).status).toBe(200);
-  await launched("claude");
-  const side = await server.client.workspaces.worktrees.create({ workspaceId: project, branch: "side", path: join(root, "side") });
-  expect(await collies()).toEqual([collie]);
-  expect((await call(side.workspace_id)).status).toBe(409);
-
-  await server.stop();
-  server = await serve(root, { ...own, ...runtime });
-  expect(await collies()).toEqual([collie]);
-  expect((await call(project)).status).toBe(409);
-
-  // its process ends, and one of the same kind started in its terminal by hand is not it
-  process.kill(pid);
-  await until(async () => (await collies())?.length === 0 || undefined, "the Collie to end");
-  const terminal = (await roster()).panes.find((pane) => pane.pane_id === collie);
-  if (terminal) {
-    expect((await post("/api/pane/input", { pane_id: collie, text: "claude" })).status).toBe(200);
-    expect((await post("/api/pane/keys", { pane_id: collie, keys: ["Enter"] })).status).toBe(200);
-    expect((await launched("claude")).pid).not.toBe(pid);
-    expect(await collies()).toEqual([]);
-  }
-  const again = await call(project);
-  expect(again.status).toBe(200);
-  await launched("claude");
-  expect(await collies()).toEqual([(await again.json() as { pane_id: string }).pane_id]);
+/** Ovis opens its terminals so that a shell comes back in the place of a lost program: herdr-core itself says nothing of the loss then. */
+async function checkLost(root: string, env: Record<string, string>, runtime: Record<string, string>): Promise<void> {
+  const { url } = await serve(root, { ...env, ...runtime });
+  const hc = (...args: string[]) => JSON.parse(Bun.spawnSync([HC!, ...args], { env: JSON.parse(runtime["OVIS_HC_ENV"]!) as Record<string, string>, stderr: "inherit" }).stdout.toString()) as Record<string, unknown>;
+  const { address, pid } = hc("run", "--bg", "--no-parent", "--keep", "sleep", "600") as { address: string; pid: number };
+  expect(await pcAt(url)).not.toHaveProperty("lost");
+  const begun = Date.now(), { holder } = hc("server", "status") as { holder: { pid: number } };
+  process.kill(holder.pid, "SIGKILL");
+  await until(() => { const now = hc("get", address); return (now["pid"] && now["pid"] !== pid && !now["reason"]) || undefined; }, "a shell in its place");
+  // the server hears of it from herdr-core, which may be after the shell is there: a page that is open by then is told a moment later
+  const { lost } = await pcAt(url, (pc) => pc.lost !== undefined);
+  expect(lost).toBeWithin(begun, Date.now() + 1);
 }
 
 type Check = typeof check;
@@ -193,7 +175,6 @@ describe.skipIf(process.platform === "win32")("the saved launch mode on an SDK c
   it.skipIf(NO_HERDR)("reaches the agent's command line on Herdr 1", () => onHerdr1(check), TEST_MS);
 });
 
-describe.skipIf(process.platform === "win32")("a project's Collie", () => {
-  it.skipIf(!HC)("is one agent, kept over a restart and ended with its process, on herdr-core", () => onCore(checkCollie), TEST_MS);
-  it.skipIf(NO_HERDR)("is one agent, kept over a restart and ended with its process, on Herdr 1", () => onHerdr1(checkCollie), TEST_MS);
+describe.skipIf(process.platform === "win32")("terminals that were lost while no page was open", () => {
+  it.skipIf(!HC)("are told of once somebody opens the new screens, though each has a shell again", () => onCore(checkLost), TEST_MS);
 });
